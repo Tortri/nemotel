@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="es"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{"colors":{"primary":"#c7bfff","tertiary":"#ffb59b","background":"#141410","on-tertiary":"#5b1a00","on-tertiary-fixed":"#380d00","on-error":"#690005","on-tertiary-fixed-variant":"#812900","error-container":"#93000a","surface-variant":"#363530","on-primary":"#2d1d80","on-primary-fixed":"#170065","on-primary-container":"#27157a","primary-fixed-dim":"#c7bfff","secondary-container":"#006bc7","surface-container-lowest":"#0f0e0b","tertiary-container":"#ed6a36","on-surface-variant":"#c9c4d4","inverse-surface":"#e6e2db","outline-variant":"#474552","secondary-fixed-dim":"#a6c8ff","on-secondary":"#003060","tertiary-fixed":"#ffdbcf","surface-container":"#20201b","surface-container-highest":"#363530","surface-container-high":"#2b2a26","surface-bright":"#3a3934","on-secondary-fixed":"#001c3b","tertiary-fixed-dim":"#ffb59b","surface-container-low":"#1c1c18","surface-tint":"#c7bfff","on-primary-fixed-variant":"#443797","inverse-on-surface":"#31302c","on-tertiary-container":"#521700","secondary":"#a6c8ff","error":"#ffb4ab","primary-container":"#9085e9","surface-dim":"#141410","primary-fixed":"#e4dfff","on-surface":"#e6e2db","on-error-container":"#ffdad6","surface":"#141410","inverse-primary":"#5c51b1","on-secondary-container":"#e4ecff","on-background":"#e6e2db","outline":"#928f9d","on-secondary-fixed-variant":"#004787","secondary-fixed":"#d5e3ff"},"borderRadius":{"DEFAULT":"0.25rem","lg":"0.5rem","xl":"0.75rem","full":"9999px"},"spacing":{"gutter-desktop":"1.5rem","space-lg":"1rem","gutter":"1rem","space-xs":"0.25rem","margin-desktop":"1.5rem","space-md":"0.75rem","space-xl":"1.5rem","space-sm":"0.5rem","margin":"1rem"},"fontFamily":{"headline-sm":["Inter"],"mono-sm":["JetBrains Mono"],"headline-xl":["Inter"],"mono-lg":["JetBrains Mono"],"headline-md":["Inter"],"headline-lg":["Inter"],"body-lg":["Inter"],"headline-xl-mobile":["Inter"],"mono-md":["JetBrains Mono"],"label-caps":["JetBrains Mono"],"body-sm":["Inter"],"body-md":["Inter"]},"fontSize":{"headline-sm":["16px",{"lineHeight":"24px","fontWeight":"600"}],"mono-sm":["12px",{"lineHeight":"16px","fontWeight":"400"}],"headline-xl":["32px",{"lineHeight":"40px","letterSpacing":"-0.02em","fontWeight":"600"}],"mono-lg":["16px",{"lineHeight":"24px","fontWeight":"500"}],"headline-md":["20px",{"lineHeight":"28px","fontWeight":"600"}],"headline-lg":["24px",{"lineHeight":"32px","letterSpacing":"-0.01em","fontWeight":"600"}],"body-lg":["16px",{"lineHeight":"24px","fontWeight":"400"}],"headline-xl-mobile":["26px",{"lineHeight":"32px","letterSpacing":"-0.01em","fontWeight":"600"}],"mono-md":["14px",{"lineHeight":"20px","fontWeight":"400"}],"label-caps":["12px",{"lineHeight":"16px","letterSpacing":"0.05em","fontWeight":"600"}],"body-sm":["12px",{"lineHeight":"16px","fontWeight":"400"}],"body-md":["14px",{"lineHeight":"20px","fontWeight":"400"}]}}}};</script></head><body class="bg-background font-body-md text-on-surface antialiased min-h-screen"><aside class="fixed left-0 top-0 h-full w-64 bg-surface-container-low border-r border-outline-variant/30 z-50 flex flex-col justify-between"><div class="flex flex-col"><div class="h-16 px-space-xl flex items-center justify-between border-b border-outline-variant/20"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-primary text-[22px]">cell_tower</span><span class="font-headline-sm text-headline-sm text-on-surface tracking-tight uppercase">Core 5G SA</span></div><span class="px-space-xs py-0.5 rounded bg-surface-variant font-mono-sm text-mono-sm text-primary">v2.4</span></div><div class="p-space-lg"><div class="text-label-caps font-label-caps uppercase text-outline mb-space-sm px-space-sm">Topología de Red</div><div class="space-y-1"><div class="flex items-center justify-between px-space-sm py-1.5 rounded text-on-surface bg-surface-container"><span class="font-body-sm text-body-sm flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-secondary"></span>Open5GS Core</span><span class="font-mono-sm text-mono-sm text-on-surface-variant">SA-10</span></div><div class="flex items-center justify-between px-space-sm py-1.5 rounded text-on-surface hover:bg-surface-container"><span class="font-body-sm text-body-sm flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-secondary"></span>OAI CU / DU</span><span class="font-mono-sm text-mono-sm text-on-surface-variant">SDR-0</span></div><div class="flex items-center justify-between px-space-sm py-1.5 rounded text-on-surface hover:bg-surface-container"><span class="font-body-sm text-body-sm flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-tertiary-container"></span>srsUE Sim</span><span class="font-mono-sm text-mono-sm text-on-surface-variant">RF-4</span></div></div></div></div><div class="p-space-lg border-t border-outline-variant/20 bg-surface-container-lowest"><div class="flex items-center justify-between mb-space-xs"><span class="font-label-caps text-label-caps text-outline uppercase">NOC Engine</span><span class="font-mono-sm text-mono-sm text-secondary">ARM64 Neoverse</span></div><div class="font-mono-sm text-mono-sm text-on-surface-variant truncate">Host: lab-arm-edge01.infra</div></div></aside><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-36 bg-surface/95 backdrop-blur-md border-b border-outline-variant/20 z-40 flex flex-col justify-between"><div class="h-14 px-space-xl flex items-center justify-between border-b border-outline-variant/20"><div class="flex items-center gap-space-md"><div class="flex items-center gap-space-sm"><span class="font-headline-sm text-headline-sm text-on-surface tracking-tight font-bold">5G NOC</span><span class="px-space-xs py-0.5 rounded bg-surface-container-high border border-outline-variant/40 font-mono-sm text-mono-sm text-on-surface">ARM-LAB</span><span class="px-space-xs py-0.5 rounded bg-surface-container border border-outline-variant/30 font-mono-sm text-mono-sm text-secondary-fixed-dim">PLMN 00101</span></div><div class="h-4 w-px bg-outline-variant/30 mx-space-xs"></div><div class="flex items-center gap-2 px-space-sm py-1 rounded bg-tertiary-container/20 border border-tertiary-container/40 text-tertiary"><span class="material-symbols-outlined text-[16px]">warning</span><span class="font-mono-sm text-mono-sm">Aviso · RAM del gNB al 91 %</span></div></div><div class="flex items-center gap-space-lg"><div class="flex items-center gap-space-sm"><span aria-label="Conexión activa" class="relative flex h-2.5 w-2.5"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-secondary"></span></span><span class="font-mono-sm text-mono-sm text-on-surface font-medium">En vivo</span><span class="font-mono-sm text-mono-sm text-outline">· Actualizado hace 2 s</span><button class="ml-space-xs px-space-sm py-1 rounded bg-surface-container-high hover:bg-surface-bright text-on-surface font-mono-sm text-mono-sm border border-outline-variant/40 flex items-center gap-1 transition-colors" type="button"><span class="material-symbols-outlined text-[14px]">pause</span>Pausar vista <kbd class="px-1 rounded bg-surface-container-lowest text-[10px] text-outline border border-outline-variant/30">Espacio</kbd></button></div><div class="h-4 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm"><button aria-label="Alternar modo oscuro o claro" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">light_mode</span></button><button aria-label="Atajos de teclado" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">help</span></button><button aria-label="Configuración del sistema" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">settings</span></button><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></div><div class="h-11 px-space-xl flex items-center justify-between border-b border-outline-variant/10"><nav class="flex items-center gap-space-xl h-full" data-active-classes="text-primary border-b-2 border-primary font-bold"><a aria-current="page" class="h-full flex items-center px-space-xs transition-colors text-primary border-b-2 border-primary font-bold" data-path="salud" href="#">Salud <span class="ml-1.5 px-1 rounded bg-surface-container-high font-mono-sm text-[10px] text-outline">g+s</span></a><a class="h-full flex items-center px-space-xs font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="logs" href="#">Logs <span class="ml-1.5 px-1 rounded bg-surface-container-high font-mono-sm text-[10px] text-outline">g+l</span></a><a class="h-full flex items-center px-space-xs font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="seguridad-ue" href="#">Seguridad UE <span class="ml-1.5 px-1 rounded bg-surface-container-high font-mono-sm text-[10px] text-outline">g+u</span></a><a class="h-full flex items-center px-space-xs font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="asistente" href="#">Asistente <span class="ml-1.5 px-1 rounded bg-surface-container-high font-mono-sm text-[10px] text-outline">g+a</span></a></nav></div><div class="h-11 px-space-xl flex items-center justify-between bg-surface-container-lowest/60"><div class="flex items-center gap-space-lg"><div class="flex items-center gap-space-sm"><label class="font-label-caps text-label-caps text-outline uppercase" for="gnb-select">Nodo gNB:</label><select class="h-7 px-space-sm bg-surface-container-high text-on-surface border border-outline-variant/40 rounded font-mono-sm text-mono-sm focus:outline-none focus:border-primary" id="gnb-select"><option value="gnb0">gnb0 (Principal)</option><option value="gnb1">gnb1 (Standby)</option></select></div><div class="h-4 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm"><span class="font-label-caps text-label-caps text-outline uppercase">Ventana:</span><div class="inline-flex rounded border border-outline-variant/40 bg-surface-container p-0.5" role="group"><button class="px-space-sm py-0.5 rounded bg-primary-container text-on-primary-container font-mono-sm text-mono-sm font-semibold" type="button">En vivo</button><button class="px-space-sm py-0.5 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm" type="button">15 min</button><button class="px-space-sm py-0.5 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm" type="button">1 h</button><button class="px-space-sm py-0.5 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm" type="button">24 h</button><button class="px-space-sm py-0.5 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm" type="button">Personalizado...</button></div></div></div><div class="flex items-center gap-space-xs font-mono-sm text-mono-sm text-outline"><span class="material-symbols-outlined text-[14px]">keyboard</span><span>Presiona <kbd class="px-1 rounded bg-surface-container-high text-[10px] text-on-surface border border-outline-variant/40">?</kbd> para atajos</span></div></div></header><main class="relative pt-36 min-h-screen bg-background w-full px-space-xl py-space-lg" data-shell-content="" id="app-content"><div class="flex flex-col w-full gap-space-lg">
+<!-- Sub-barra contextual: Migas de pan profundas y Control de Transmisión -->
+<div class="flex flex-wrap items-center justify-between gap-space-md py-space-xs">
+<nav aria-label="Ruta de navegación técnica" class="flex items-center gap-space-xs font-mono-sm text-mono-sm text-outline">
+<a class="hover:text-on-surface transition-colors flex items-center gap-1" href="#arquitectura">
+<span class="material-symbols-outlined text-[15px]">hub</span>
+        Arquitectura
+      </a>
+<span class="text-outline-variant/60">/</span>
+<div class="relative inline-flex items-center">
+<select aria-label="Seleccionar nodo gNB" class="bg-surface-container-high text-on-surface rounded px-space-xs py-0.5 font-mono-sm text-mono-sm border-0 focus:outline-none focus:ring-1 focus:ring-primary appearance-none pr-5 cursor-pointer" id="breadcrumb-gnb-select">
+<option selected="" value="gnb0">gNB (gnb0)</option>
+<option value="gnb1">gNB (gnb1 - Backup)</option>
+<option value="core">Open5GS-SA</option>
+</select>
+<span class="material-symbols-outlined pointer-events-none absolute right-1 text-[14px] text-outline">expand_more</span>
+</div>
+<span class="text-outline-variant/60">/</span>
+<span class="text-primary font-medium flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+        proceso gnb (OCUDU)
+      </span>
+</nav>
+<div class="flex items-center gap-space-md">
+<span class="font-mono-sm text-mono-sm text-outline flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px] text-secondary">update</span>
+        Telemetría: 1000 ms
+      </span>
+<button class="h-8 px-space-md rounded bg-surface-container-high hover:bg-surface-bright text-on-surface font-mono-sm text-mono-sm flex items-center gap-1.5 transition-colors" id="toggle-stream-btn" type="button">
+<span class="material-symbols-outlined text-[15px]" id="stream-icon">pause_circle</span>
+<span id="stream-label">Pausar flujo</span>
+</button>
+</div>
+</div>
+<!-- Nivel 1 - Diagnóstico Maestro & Alerta de Peor Estado -->
+<section class="bg-surface-container-low rounded-xl p-space-lg flex flex-col gap-space-md">
+<div class="flex flex-wrap items-center justify-between gap-space-md pb-space-xs">
+<div class="flex items-center gap-space-md">
+<div class="flex items-center gap-2 px-space-md py-1.5 rounded bg-tertiary-container text-on-tertiary-container">
+<span class="material-symbols-outlined text-[18px]">warning</span>
+<span class="font-label-caps text-label-caps uppercase tracking-wider font-bold">Aviso Crítico · RAM gNB al 91 %</span>
+</div>
+<p class="font-body-sm text-body-sm text-outline">
+          Umbral de protección rebasado en <code class="font-mono-sm text-mono-sm text-tertiary font-semibold">gnb0.arm-edge01</code> (Límite operacional: 90 %)
+        </p>
+</div>
+<div class="flex items-center gap-space-sm font-mono-sm text-mono-sm text-outline">
+<span>Evaluados: <strong>14/14 subsistemas</strong></span>
+<span>•</span>
+<span class="text-tertiary font-medium">1 Aviso</span>
+<span>•</span>
+<span class="text-outline font-medium">1 Sin datos</span>
+</div>
+</div>
+<!-- 4 Tarjetas de Componentes Clave Ordenadas por Severidad -->
+<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-space-md">
+<!-- Componente 1: gNB (gnb0) - En Aviso (Azul de Identidad) -->
+<article class="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between relative overflow-hidden group">
+<div class="absolute top-0 left-0 right-0 h-1 bg-secondary"></div>
+<div>
+<div class="flex items-start justify-between gap-space-sm mb-space-sm">
+<div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded bg-secondary"></span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">gNB (gnb0)</h3>
+</div>
+<span class="font-mono-sm text-mono-sm text-outline">OAI CU-DU v2024.w12</span>
+</div>
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-tertiary-container/30 text-tertiary font-mono-sm text-mono-sm font-semibold">
+<span class="material-symbols-outlined text-[14px]">warning</span>
+              AVISO
+            </span>
+</div>
+<div class="space-y-space-sm mt-space-md">
+<div>
+<div class="flex justify-between font-mono-sm text-mono-sm mb-1">
+<span class="text-outline">RAM Residente</span>
+<span class="text-tertiary font-semibold tabular-nums">91 % (7,28 GB)</span>
+</div>
+<div class="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+<div class="h-full bg-tertiary rounded-full" style="width: 91%;"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-space-sm pt-space-xs">
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">CPU Carga</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">64 %</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">Disco /var</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">42 %</div>
+</div>
+</div>
+</div>
+</div>
+<div class="mt-space-md pt-space-sm bg-surface-container-lowest/40 rounded p-space-xs">
+<div class="flex justify-between font-mono-sm text-[11px] text-outline mb-1">
+<span>Tendencia RAM (T-15m)</span>
+<span class="text-tertiary">+14 % grad.</span>
+</div>
+<svg class="w-full h-9 text-tertiary" fill="none" preserveaspectratio="none" stroke="currentColor" viewbox="0 0 100 24">
+<polyline points="0,18 15,16 30,17 45,14 60,11 75,7 90,4 100,2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></polyline>
+<circle cx="100" cy="2" fill="currentColor" r="2.5"></circle>
+</svg>
+</div>
+</article>
+<!-- Componente 2: Core Open5GS (Naranja de Identidad) -->
+<article class="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between relative overflow-hidden group">
+<div class="absolute top-0 left-0 right-0 h-1 bg-tertiary-container"></div>
+<div>
+<div class="flex items-start justify-between gap-space-sm mb-space-sm">
+<div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded bg-tertiary-container"></span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Core Open5GS</h3>
+</div>
+<span class="font-mono-sm text-mono-sm text-outline">v2.7.1 SA-Control</span>
+</div>
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-mono-sm text-mono-sm font-semibold">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+              CORRECTO
+            </span>
+</div>
+<div class="grid grid-cols-2 gap-space-sm mt-space-md">
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">CPU Core</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">22 %</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">RAM Core</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">38 %</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">UEs Reg.</div>
+<div class="font-headline-sm text-headline-sm text-secondary tabular-nums">8 UEs</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">Sesiones PDU</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">6 Act.</div>
+</div>
+</div>
+</div>
+<div class="mt-space-md pt-space-sm bg-surface-container-lowest/40 rounded p-space-xs">
+<div class="flex justify-between font-mono-sm text-[11px] text-outline mb-1">
+<span>Uso SMF/UPF plano</span>
+<span class="text-secondary">Estable</span>
+</div>
+<svg class="w-full h-9 text-secondary" fill="none" preserveaspectratio="none" stroke="currentColor" viewbox="0 0 100 24">
+<polyline points="0,15 15,14 30,16 45,15 60,14 75,15 90,15 100,14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></polyline>
+<circle cx="100" cy="14" fill="currentColor" r="2.5"></circle>
+</svg>
+</div>
+</article>
+<!-- Componente 3: Dispositivos UE (srsue) (Aguamarina de Identidad) -->
+<article class="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between relative overflow-hidden group">
+<div class="absolute top-0 left-0 right-0 h-1 bg-primary"></div>
+<div>
+<div class="flex items-start justify-between gap-space-sm mb-space-sm">
+<div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded bg-primary"></span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Dispositivos UE</h3>
+</div>
+<span class="font-mono-sm text-mono-sm text-outline">Simulador srsUE RF-4</span>
+</div>
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-mono-sm text-mono-sm font-semibold">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+              CORRECTO
+            </span>
+</div>
+<div class="space-y-space-sm mt-space-md">
+<div class="bg-surface-container-low p-space-xs rounded flex items-center justify-between">
+<div>
+<span class="font-mono-sm text-[11px] text-outline block">Celdas activas</span>
+<span class="font-headline-sm text-headline-sm text-on-surface tabular-nums">3 UEs en celda</span>
+</div>
+<span class="material-symbols-outlined text-primary text-[24px]">signal_cellular_alt</span>
+</div>
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">Bitrate Total</div>
+<div class="font-mono-md text-mono-md text-on-surface font-semibold tabular-nums">84,2 Mb/s</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">BLER Medio</div>
+<div class="font-mono-md text-mono-md text-secondary font-semibold tabular-nums">0,02 %</div>
+</div>
+</div>
+</div>
+</div>
+<div class="mt-space-md pt-space-sm bg-surface-container-lowest/40 rounded p-space-xs">
+<div class="flex justify-between font-mono-sm text-[11px] text-outline mb-1">
+<span>Rendimiento PDSCH</span>
+<span class="text-primary">Óptimo</span>
+</div>
+<svg class="w-full h-9 text-primary" fill="none" preserveaspectratio="none" stroke="currentColor" viewbox="0 0 100 24">
+<polyline points="0,17 15,12 30,14 45,9 60,11 75,7 90,8 100,5" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></polyline>
+<circle cx="100" cy="5" fill="currentColor" r="2.5"></circle>
+</svg>
+</div>
+</article>
+<!-- Componente 4: Servidor Host ARM (Gris Neutro de Identidad) -->
+<article class="bg-surface-container rounded-xl p-space-lg flex flex-col justify-between relative overflow-hidden group">
+<div class="absolute top-0 left-0 right-0 h-1 bg-outline"></div>
+<div>
+<div class="flex items-start justify-between gap-space-sm mb-space-sm">
+<div>
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded bg-outline"></span>
+<h3 class="font-headline-sm text-headline-sm text-on-surface">Servidor Host ARM</h3>
+</div>
+<span class="font-mono-sm text-mono-sm text-outline">Neoverse-N1 8-Core</span>
+</div>
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-mono-sm text-mono-sm font-semibold">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+              CORRECTO
+            </span>
+</div>
+<div class="grid grid-cols-2 gap-space-sm mt-space-md">
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">CPU 8 Núcleos</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">38 %</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">RAM 32 GB</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">48 %</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">Temp. SoC</div>
+<div class="font-headline-sm text-headline-sm text-on-surface tabular-nums">44 °C</div>
+</div>
+<div class="bg-surface-container-low p-space-xs rounded">
+<div class="font-mono-sm text-[11px] text-outline">Enlace SFP+</div>
+<div class="font-mono-md text-mono-md text-secondary font-semibold">10 GbE OK</div>
+</div>
+</div>
+</div>
+<div class="mt-space-md pt-space-sm bg-surface-container-lowest/40 rounded p-space-xs">
+<div class="flex justify-between font-mono-sm text-[11px] text-outline mb-1">
+<span>Térmica del chasis</span>
+<span class="text-on-surface">Nominal</span>
+</div>
+<svg class="w-full h-9 text-outline" fill="none" preserveaspectratio="none" stroke="currentColor" viewbox="0 0 100 24">
+<polyline points="0,12 20,13 40,11 60,12 80,12 100,11" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></polyline>
+<circle cx="100" cy="11" fill="currentColor" r="2.5"></circle>
+</svg>
+</div>
+</article>
+</div>
+</section>
+<!-- Nivel 3 - Inspección del Proceso gnb (OCUDU) -->
+<section class="bg-surface-container-low rounded-xl p-space-lg flex flex-col gap-space-md">
+<div class="flex flex-wrap items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md">
+<div class="p-2 rounded bg-surface-container-high text-primary">
+<span class="material-symbols-outlined text-[20px]">terminal</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Inspección de Proceso: gnb (OCUDU)</h2>
+<span class="px-space-xs py-0.5 rounded bg-surface-container-highest font-mono-sm text-mono-sm text-outline">PID: 1849</span>
+</div>
+<p class="font-mono-sm text-mono-sm text-outline">Hilos del kernel: 24 · Política RT SCHED_FIFO (Prioridad 98)</p>
+</div>
+</div>
+<div class="flex items-center gap-space-md">
+<a class="inline-flex items-center gap-1.5 px-space-md py-1.5 rounded bg-surface-container-high hover:bg-surface-bright text-primary font-mono-sm text-mono-sm font-semibold transition-colors" href="#grafana">
+<span>Ver en Grafana</span>
+<span class="material-symbols-outlined text-[14px]">open_in_new</span>
+</a>
+</div>
+</div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-space-md">
+<div class="bg-surface-container p-space-md rounded-lg">
+<span class="font-label-caps text-label-caps text-outline uppercase block mb-1">Memoria Residente</span>
+<span class="font-headline-md text-headline-md text-tertiary tabular-nums font-mono-lg">7,24 GB</span>
+<span class="font-mono-sm text-mono-sm text-outline block mt-1">91 % del heap asignado</span>
+</div>
+<div class="bg-surface-container p-space-md rounded-lg">
+<span class="font-label-caps text-label-caps text-outline uppercase block mb-1">E/S Lectura (SDR)</span>
+<span class="font-headline-md text-headline-md text-on-surface tabular-nums font-mono-lg">118,4 MB/s</span>
+<span class="font-mono-sm text-mono-sm text-secondary block mt-1">Sin pérdida IQ</span>
+</div>
+<div class="bg-surface-container p-space-md rounded-lg">
+<span class="font-label-caps text-label-caps text-outline uppercase block mb-1">E/S Escritura (PCAP)</span>
+<span class="font-headline-md text-headline-md text-on-surface tabular-nums font-mono-lg">2,10 MB/s</span>
+<span class="font-mono-sm text-mono-sm text-outline block mt-1">Flujo circular /tmp</span>
+</div>
+<div class="bg-surface-container p-space-md rounded-lg">
+<span class="font-label-caps text-label-caps text-outline uppercase block mb-1">Uptime Continuo</span>
+<span class="font-headline-md text-headline-md text-on-surface tabular-nums font-mono-lg">14h 22m 18s</span>
+<span class="font-mono-sm text-mono-sm text-secondary block mt-1">0 reinicios fortuitos</span>
+</div>
+</div>
+</section>
+<!-- Nivel 2 - Comprobaciones Detalladas del Sistema & Telemetría de UEs -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+<!-- Sub-sección: Tabla de Comprobaciones del gNB -->
+<section class="lg:col-span-6 bg-surface-container-low rounded-xl p-space-lg flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between pb-space-sm mb-space-sm">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Comprobaciones de Salud de gNB</h2>
+<p class="font-mono-sm text-mono-sm text-outline">Matriz técnica de tolerancias operativas</p>
+</div>
+<span class="px-space-xs py-0.5 rounded bg-surface-container-highest font-mono-sm text-mono-sm text-outline">6 sondas</span>
+</div>
+<!-- Data Grid de Pruebas -->
+<div class="overflow-x-auto">
+<table aria-label="Comprobaciones de gNB" class="w-full text-left font-mono-sm text-mono-sm">
+<thead>
+<tr class="bg-surface-container-highest text-outline font-label-caps uppercase text-[11px] h-8">
+<th class="px-space-sm rounded-l" scope="col">Parámetro</th>
+<th class="px-space-sm" scope="col">Valor Actual</th>
+<th class="px-space-sm" scope="col">Umbrales</th>
+<th class="px-space-sm text-right rounded-r" scope="col">Estado</th>
+</tr>
+</thead>
+<tbody class="divide-y-0">
+<tr class="h-9 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm font-medium text-on-surface">Uso de memoria gNB</td>
+<td class="px-space-sm tabular-nums text-tertiary font-bold">91 %</td>
+<td class="px-space-sm text-outline">A: 80% · C: 90%</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-tertiary-container/30 text-tertiary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">warning</span>
+                    AVISO
+                  </span>
+</td>
+</tr>
+<tr class="h-9 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm font-medium text-on-surface">Temperatura SoC ARM</td>
+<td class="px-space-sm tabular-nums text-on-surface">58 °C</td>
+<td class="px-space-sm text-outline">A: 75°C · C: 85°C</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<tr class="h-9 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm font-medium text-on-surface">Proceso gnb</td>
+<td class="px-space-sm tabular-nums text-on-surface">Activo (14h 22m)</td>
+<td class="px-space-sm text-outline">Supervisado systemd</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<tr class="h-9 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm font-medium text-on-surface">Sincronización GPS/1PPS</td>
+<td class="px-space-sm text-secondary font-medium">Señal fijada (Lock)</td>
+<td class="px-space-sm text-outline">&lt; 50 ns offset</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<tr class="h-9 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm font-medium text-on-surface">Interfaz N3 (UPF)</td>
+<td class="px-space-sm tabular-nums text-on-surface">0,8 ms / J: 0,1 ms</td>
+<td class="px-space-sm text-outline">&lt; 5 ms RTT</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<tr class="h-9 hover:bg-surface-container/60 transition-colors bg-surface-container-highest/20">
+<td class="px-space-sm font-medium text-outline">Métrica externa RRU</td>
+<td class="px-space-sm text-outline tabular-nums">Inaccesible</td>
+<td class="px-space-sm text-outline">Timeout 15 s</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-container-highest text-outline font-semibold text-[11px]" title="Incidente registrado en agregador">
+<span class="material-symbols-outlined text-[13px]">cloud_off</span>
+                    SIN DATOS (38s)
+                  </span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- Alerta Informativa Discreta sobre Sonda Externa -->
+<div class="mt-space-md p-space-sm rounded bg-surface-container flex items-start gap-space-sm text-outline font-body-sm text-body-sm">
+<span class="material-symbols-outlined text-outline text-[16px] mt-0.5">info</span>
+<div>
+<span>La sonda RRU ha agotado el tiempo de espera. Se cuenta como incidencia de conectividad, pero no degrada la banda base SDR local.</span>
+</div>
+</div>
+</section>
+<!-- Sub-sección: Tabla de UEs Conectados al gNB -->
+<section class="lg:col-span-6 bg-surface-container-low rounded-xl p-space-lg flex flex-col justify-between">
+<div>
+<div class="flex flex-wrap items-center justify-between gap-space-sm pb-space-sm mb-space-sm">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">UEs Conectados en Celda (Band n78)</h2>
+<p class="font-mono-sm text-mono-sm text-outline">Planificación de enlaces de radiofrecuencia (MIMO 2x2)</p>
+</div>
+<!-- Selector de Modo de Visualización -->
+<div aria-label="Formato de visualización" class="inline-flex rounded bg-surface-container p-0.5" role="group">
+<button class="px-space-sm py-1 rounded bg-primary-container text-on-primary-container font-mono-sm text-mono-sm font-semibold flex items-center gap-1" id="view-mode-table" type="button">
+<span class="material-symbols-outlined text-[14px]">table_rows</span>
+              Tabla
+            </button>
+<button class="px-space-sm py-1 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm flex items-center gap-1 transition-colors" id="view-mode-charts" type="button">
+<span class="material-symbols-outlined text-[14px]">query_stats</span>
+              Gráficas
+            </button>
+</div>
+</div>
+<!-- Contenedor Alternable: Vista Tabla -->
+<div class="overflow-x-auto" id="ue-table-container">
+<table aria-label="Telemetría de UEs" class="w-full text-left font-mono-sm text-mono-sm">
+<thead>
+<tr class="bg-surface-container-highest text-outline font-label-caps uppercase text-[11px] h-8">
+<th class="px-space-sm rounded-l" scope="col">UE ID / RNTI</th>
+<th class="px-space-sm" scope="col">SNR (dB)</th>
+<th class="px-space-sm" scope="col">BLER</th>
+<th class="px-space-sm" scope="col">MCS</th>
+<th class="px-space-sm text-right" scope="col">Bajada / Subida</th>
+<th class="px-space-sm text-right rounded-r" scope="col">Estado</th>
+</tr>
+</thead>
+<tbody class="divide-y-0">
+<!-- UE 1 -->
+<tr class="h-10 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm">
+<div class="font-semibold text-on-surface">UE 4601 [1]</div>
+<div class="text-[11px] text-outline">0x4601 · IMSI: 001010000000001</div>
+</td>
+<td class="px-space-sm">
+<div class="flex items-center gap-2">
+<span class="tabular-nums font-medium text-on-surface">26,4</span>
+<div class="w-12 h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 88%;"></div>
+</div>
+</div>
+</td>
+<td class="px-space-sm tabular-nums text-secondary font-medium">0,0 %</td>
+<td class="px-space-sm tabular-nums text-on-surface">26</td>
+<td class="px-space-sm text-right tabular-nums text-on-surface">
+<span class="font-medium text-secondary">28,9 Mb/s</span> / <span class="text-outline">4,2 Mb/s</span>
+</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<!-- UE 2 -->
+<tr class="h-10 hover:bg-surface-container/60 transition-colors">
+<td class="px-space-sm">
+<div class="font-semibold text-on-surface">UE 4602 [2]</div>
+<div class="text-[11px] text-outline">0x4602 · IMSI: 001010000000002</div>
+</td>
+<td class="px-space-sm">
+<div class="flex items-center gap-2">
+<span class="tabular-nums font-medium text-on-surface">18,2</span>
+<div class="w-12 h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 60%;"></div>
+</div>
+</div>
+</td>
+<td class="px-space-sm tabular-nums text-secondary font-medium">0,1 %</td>
+<td class="px-space-sm tabular-nums text-on-surface">18</td>
+<td class="px-space-sm text-right tabular-nums text-on-surface">
+<span class="font-medium text-secondary">14,1 Mb/s</span> / <span class="text-outline">2,1 Mb/s</span>
+</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-surface-variant text-secondary font-semibold text-[11px]">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+                    CORRECTO
+                  </span>
+</td>
+</tr>
+<!-- UE 3 (Con Degradación de Señal) -->
+<tr class="h-10 hover:bg-surface-container/60 transition-colors bg-tertiary-container/10">
+<td class="px-space-sm">
+<div class="font-semibold text-on-surface">UE 4603 [3]</div>
+<div class="text-[11px] text-outline">0x4603 · IMSI: 001010000000003</div>
+</td>
+<td class="px-space-sm">
+<div class="flex items-center gap-2">
+<span class="tabular-nums font-bold text-tertiary">12,0</span>
+<div class="w-12 h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-tertiary rounded-full" style="width: 35%;"></div>
+</div>
+</div>
+</td>
+<td class="px-space-sm tabular-nums text-tertiary font-medium">1,8 %</td>
+<td class="px-space-sm tabular-nums text-tertiary">11</td>
+<td class="px-space-sm text-right tabular-nums text-on-surface">
+<span class="font-medium text-tertiary">4,2 Mb/s</span> / <span class="text-outline">0,8 Mb/s</span>
+</td>
+<td class="px-space-sm text-right">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-tertiary-container/30 text-tertiary font-semibold text-[11px]" title="Canal RF atenuado - Modulación degradada a 16QAM">
+<span class="material-symbols-outlined text-[13px]">warning</span>
+                    AVISO SNR
+                  </span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Contenedor Alternable: Vista Gráficas (Oculto por defecto) -->
+<div class="hidden flex flex-col gap-space-sm pt-space-sm" id="ue-charts-container">
+<div class="p-space-sm rounded bg-surface-container">
+<div class="flex justify-between font-mono-sm text-mono-sm mb-2">
+<span class="text-on-surface font-medium">Distribución SNR Relativa</span>
+<span class="text-outline">Promedio: 18,8 dB</span>
+</div>
+<div class="space-y-2">
+<div>
+<div class="flex justify-between text-[11px] font-mono-sm mb-0.5">
+<span class="text-on-surface">UE 4601</span>
+<span class="text-secondary font-semibold">26,4 dB</span>
+</div>
+<div class="w-full h-2 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-secondary h-full rounded" style="width: 88%;"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between text-[11px] font-mono-sm mb-0.5">
+<span class="text-on-surface">UE 4602</span>
+<span class="text-secondary font-semibold">18,2 dB</span>
+</div>
+<div class="w-full h-2 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-secondary h-full rounded" style="width: 60%;"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between text-[11px] font-mono-sm mb-0.5">
+<span class="text-tertiary font-semibold">UE 4603 (Atenuado)</span>
+<span class="text-tertiary font-semibold">12,0 dB</span>
+</div>
+<div class="w-full h-2 bg-surface-container-highest rounded overflow-hidden">
+<div class="bg-tertiary h-full rounded" style="width: 35%;"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Resumen Agregado RF -->
+<div class="mt-space-md pt-space-xs flex items-center justify-between font-mono-sm text-mono-sm text-outline border-t border-outline-variant/10">
+<span>Suma de tráfico activo: <strong class="text-on-surface tabular-nums">47,2 Mb/s DL / 7,1 Mb/s UL</strong></span>
+<button class="hover:text-primary transition-colors flex items-center gap-1" type="button">
+<span>Detalle físico PHY</span>
+<span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+</button>
+</div>
+</section>
+</div>
+<!-- Banner Informativo Discreto de Tolerancia de Red -->
+<div class="p-space-sm rounded-lg bg-surface-container-low flex flex-wrap items-center justify-between gap-space-sm font-mono-sm text-mono-sm text-outline">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-[16px] text-secondary">security</span>
+<span>Política NOC: Retención de telemetría de 24 horas activa en host <code class="text-on-surface">lab-arm-edge01</code></span>
+</div>
+<div class="flex items-center gap-space-md">
+<span>Próximo ciclo de recolección en: <span class="text-on-surface tabular-nums" id="telemetry-countdown">0,8 s</span></span>
+<button class="hover:text-on-surface text-primary transition-colors underline underline-offset-4" onclick="window.location.reload()" type="button">Forzar sincronización</button>
+</div>
+</div>
+<script>
+    (function () {
+      // Toggle Vista Tabla / Gráficas
+      const btnTable = document.getElementById('view-mode-table');
+      const btnCharts = document.getElementById('view-mode-charts');
+      const tableContainer = document.getElementById('ue-table-container');
+      const chartsContainer = document.getElementById('ue-charts-container');
+
+      if (btnTable && btnCharts && tableContainer && chartsContainer) {
+        btnTable.addEventListener('click', () => {
+          btnTable.className = 'px-space-sm py-1 rounded bg-primary-container text-on-primary-container font-mono-sm text-mono-sm font-semibold flex items-center gap-1';
+          btnCharts.className = 'px-space-sm py-1 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm flex items-center gap-1 transition-colors';
+          tableContainer.classList.remove('hidden');
+          chartsContainer.classList.add('hidden');
+        });
+
+        btnCharts.addEventListener('click', () => {
+          btnCharts.className = 'px-space-sm py-1 rounded bg-primary-container text-on-primary-container font-mono-sm text-mono-sm font-semibold flex items-center gap-1';
+          btnTable.className = 'px-space-sm py-1 rounded text-on-surface-variant hover:text-on-surface font-mono-sm text-mono-sm flex items-center gap-1 transition-colors';
+          chartsContainer.classList.remove('hidden');
+          tableContainer.classList.add('hidden');
+        });
+      }
+
+      // Microinteracción Pausar / Reanudar Flujo
+      let isPaused = false;
+      const streamBtn = document.getElementById('toggle-stream-btn');
+      const streamLabel = document.getElementById('stream-label');
+      const streamIcon = document.getElementById('stream-icon');
+      const countdownEl = document.getElementById('telemetry-countdown');
+
+      if (streamBtn && streamLabel && streamIcon) {
+        streamBtn.addEventListener('click', () => {
+          isPaused = !isPaused;
+          if (isPaused) {
+            streamLabel.textContent = 'Reanudar flujo';
+            streamIcon.textContent = 'play_arrow';
+            streamBtn.classList.add('bg-tertiary-container/30', 'text-tertiary');
+            if (countdownEl) countdownEl.textContent = 'PAUSADO';
+          } else {
+            streamLabel.textContent = 'Pausar flujo';
+            streamIcon.textContent = 'pause_circle';
+            streamBtn.classList.remove('bg-tertiary-container/30', 'text-tertiary');
+            if (countdownEl) countdownEl.textContent = '0,9 s';
+          }
+        });
+      }
+
+      // Atajo de teclado 'Espacio' para alternar pausa técnica
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT' && e.target.tagName !== 'TEXTAREA') {
+          e.preventDefault();
+          if (streamBtn) streamBtn.click();
+        }
+      });
+    })();
+  </script>
+</div></main></div></body></html>

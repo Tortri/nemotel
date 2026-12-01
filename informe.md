@@ -1,14 +1,15 @@
 ---
-titulo: NEMOTEL · Informe del backend de Salud (Fase 0)
+titulo: NEMOTEL · Informe del backend de Salud (Fases 0 y 1)
 fecha: 2026-12-02
 tags: [nemotel, backend, fastapi, 5g, salud]
-estado: borrador
+estado: en curso
+actualizado: 2026-12-02
 ---
 
-# NEMOTEL · Informe del backend de Salud (Fase 0)
+# NEMOTEL · Informe del backend de Salud (Fases 0 y 1)
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0: qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos.
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado) y el inicio de la Fase 1, el contrato de datos: qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
 
 ## 1. Contexto y objetivo
 
@@ -60,9 +61,11 @@ nemotel/
 │  │     ├─ __init__.py
 │  │     └─ salud/
 │  │        ├─ __init__.py
-│  │        └─ router.py         ← rutas del módulo Salud
+│  │        ├─ router.py         ← rutas del módulo Salud
+│  │        └─ schemas.py        ← contrato de datos (Fase 1)
 │  └─ tests/
-│     └─ test_salud_meta.py
+│     ├─ test_salud_meta.py
+│     └─ test_salud_schemas.py
 ├─ frontend/                     ← vacío (README)
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
@@ -145,6 +148,57 @@ Hay seis y están vacíos a propósito. Indican a Python que esa carpeta es un p
 > [!note] Incoherencia de marca
 > El diseño de Stitch muestra "5G NOC" y "CORE 5G SA", mientras que el logo es NEMO/NEMOTEL. El frontend usará el logo.
 
+### 4.9 `backend/app/modules/salud/schemas.py` · el contrato de datos (Fase 1.1)
+
+Define **la forma** de lo que devolverá la API de Salud. Se escribe antes de conectar datos reales porque, una vez fijada la forma, el frontend y el backend se pueden construir en paralelo y el frontend puede trabajar con datos de ejemplo.
+
+```python
+class Estado(str, Enum):
+    ok = "ok"              # correcto
+    warning = "warning"    # aviso
+    serious = "serious"    # grave (fallo funcional, caída de enlace)
+    critical = "critical"  # crítico
+    nodata = "nodata"      # debería responder y no lo hace
+    na = "na"              # no aplica en este laboratorio
+
+
+class Umbrales(BaseModel):
+    warn: float | None = None
+    crit: float | None = None
+
+
+class Metrica(BaseModel):
+    value: float | str | None
+    unit: str | None = None
+    state: Estado
+    thresholds: Umbrales | None = None
+    ts: datetime
+    source: str
+```
+
+| Pieza | Para qué sirve |
+|---|---|
+| `Estado` | Lista cerrada de valores permitidos. Un estado que no exista (`"verde"`, `"raro"`) se rechaza |
+| `Umbrales` | Límite de aviso y límite crítico; ambos opcionales porque algunas sondas no tienen límites numéricos |
+| `Metrica` | Unidad básica de la pantalla: valor, unidad, estado, umbrales, marca de tiempo y origen del dato |
+
+> [!note] Decisiones de diseño
+> - Los seis estados salen del diseño: los cuatro de telemetría (correcto, aviso, grave, crítico) más `nodata` y `na`, que se distinguen a propósito.
+> - `serious` (grave) no sale de un umbral numérico: se asignará a mano en casos como una caída de enlace. Los umbrales solo producirán `warning` y `critical`.
+> - `value` admite número, texto (por ejemplo "Señal fijada (Lock)") o nada.
+> - Pendiente para la Fase 3: algunos umbrales son "por encima de" (uso de RAM) y otros "por debajo de" (espacio libre en disco). El modelo actual todavía no distingue el sentido.
+
+### 4.10 `backend/tests/test_salud_schemas.py` · pruebas del contrato
+
+| Prueba | Qué comprueba |
+|---|---|
+| `test_estados_son_exactamente_los_seis_del_diseno` | La lista de estados es exactamente `ok`, `warning`, `serious`, `critical`, `nodata`, `na` |
+| `test_metrica_valida_se_serializa_a_json` | Una métrica válida se convierte a JSON con estado, valor, umbrales y fecha esperados |
+| `test_estado_inventado_se_rechaza` | Un estado como `"raro"` provoca un error de validación que menciona `state` |
+| `test_el_estado_se_acepta_como_texto_valido` | El texto `"critical"` se convierte en el estado `Estado.critical` |
+| `test_el_valor_admite_numero_texto_o_nada` (×3) | `value` acepta `26.4`, un texto y `None` |
+| `test_umbrales_son_opcionales` | Sin umbrales ni unidad, ambos quedan en `None` |
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -166,9 +220,9 @@ sequenceDiagram
 ## 6. Estado de git
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Un único commit local: `34e3a06 Estructura inicial de NEMOTEL`.
-- **No se ha subido nada a GitHub.** Falta crear el repositorio remoto (la herramienta `gh` no estaba instalada).
-- Este `informe.md` está sin añadir a git.
+- Commits locales: `34e3a06 Estructura inicial de NEMOTEL` y `11cf151 Create informe.md`.
+- Sin commit todavía: `schemas.py` y `test_salud_schemas.py` (Fase 1.1) y los cambios de este informe.
+- Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
 
 ## 7. Qué datos pide la pantalla de Salud
 
@@ -202,8 +256,8 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 
 | Fase | Qué se hace | Cómo se comprueba |
 |---|---|---|
-| 0 | Herramientas y esqueleto del repositorio (**hecho, pendiente de probar**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
-| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
+| 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
+| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**en curso: paso 1.1 hecho**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
 | 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
 | 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
 | 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
@@ -235,7 +289,18 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - `WS /api/salud/stream`: empuja el estado cada segundo.
 - `POST /api/salud/sync`: el botón "Forzar sincronización".
 
-## 9. Pasos inmediatos
+### 8.3 Desglose de la Fase 1
+
+- [x] **1.1** Estados y modelo de una métrica (`Estado`, `Umbrales`, `Metrica`).
+- [ ] **1.2** Modelos de cada bloque de la pantalla: tarjetas (gNB, Core, UEs, Host), inspección de proceso, tabla de comprobaciones y tabla de UEs.
+- [ ] **1.3** Fuente de datos de ejemplo (`mock`) con los números de la captura.
+- [ ] **1.4** Rutas `overview`, `process` y `ues`.
+- [ ] **1.5** Pruebas que fijan el contrato de cada ruta.
+
+## 9. Pasos
+
+> [!note] Estado
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 está en curso: ya está el paso 1.1 de la Fase 1.
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -313,13 +378,17 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 ## 11. Puntos abiertos
 
 - [ ] Crear el repositorio remoto en GitHub y subir `main`.
-- [ ] Confirmar que `pytest` pasa y que `/docs` abre.
+- [x] Confirmar que `pytest` pasa y que `/docs` abre (verificado el 2026-12-02: 10 pruebas pasan).
 - [ ] Decidir cómo tratar las sondas que no existen en el laboratorio (propuesta: marca `applicable`, "No aplica").
 - [ ] Averiguar si el JSON del gNB trae el IMSI del UE o solo el RNTI.
 - [ ] Verificar si Open5GS tiene activado el bloque `metrics` en su configuración.
 - [ ] Capturar un mensaje JSON real del gNB (WebSocket `172.19.1.1:8001`) para fijar sus claves.
 - [ ] Definir los umbrales concretos tras observar el sistema sano con carga.
 - [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
+- [ ] Hacer commit del contrato (Fase 1.1) y de este informe.
+- [ ] Fase 3: decidir cómo se comparan los umbrales según su sentido ("por encima de" o "por debajo de").
+- [ ] Validar los ajustes al arrancar el servidor, no en cada petición (hoy un valor mal escrito provoca un error 500 en la primera consulta).
+- [ ] Revisar el aviso de obsolescencia de `httpx` en las pruebas si pasa a ser un error en una futura versión de FastAPI.
 
 ## 12. Notas para la memoria
 
@@ -328,3 +397,43 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - Calcular el **estado en el servidor** da una sola fuente de verdad y permite probar las reglas con pruebas automáticas.
 - **"Sin datos" distinto de "Correcto"**: un monitor que se vuelve verde cuando deja de recibir datos es peor que uno que se pone en rojo.
 - Se parte del stack oficial de srsRAN/OCUDU (Telegraf, InfluxDB y Grafana) ya funcionando en el laboratorio y se integra en una arquitectura unificada con Prometheus. Grafana se mantiene como herramienta de análisis técnico profundo.
+
+## 13. Registro de avance
+
+### 2026-12-01 · Fase 0 verificada
+
+Resultados observados en las terminales del proyecto:
+
+| Prueba | Resultado |
+|---|---|
+| `pytest` (2 pruebas iniciales) | `2 passed` |
+| `GET /api/health` | `{"status":"ok"}` |
+| `GET /api/salud/meta` con valores por defecto | `plmn` `00101`, `gnbs` `["gnb0"]`, 1000 ms |
+| Cabecera con `curl -i` | `HTTP/1.1 200 OK` |
+| Arranque con `NEMOTEL_GNBS=gnb0,gnb1 NEMOTEL_PLMN=99999` | `plmn` `99999` y `gnbs` `["gnb0","gnb1"]` |
+| `/docs` | Carga (`200 OK` en el log del servidor) |
+
+La configuración por variables de entorno llega hasta la respuesta de la API.
+
+> [!warning] Sin evidencia todavía
+> Las pruebas opcionales 6 (ruta inexistente → 404), 7 (módulo `prueba` con descubrimiento automático) y 8 (ajuste mal escrito → error 500) no constan en las terminales revisadas.
+
+**Incidencias y lecciones**
+
+- **No se podía crear el entorno virtual.** Faltaba `ensurepip`, que en Debian/Ubuntu viene en el paquete `python3.12-venv`. Solución: `sudo apt install python3.12-venv`, borrar la carpeta `.venv` a medias y recrearla. La comprobación previa (`python3 -m venv --help`) no detecta este fallo; hay que intentar crear un entorno de verdad.
+- **El primer `git add informe.md` falló** porque se ejecutó dentro de `backend/` y el fichero está en la raíz del proyecto. Hay que lanzar los comandos de git desde la carpeta correcta o usar `../informe.md`.
+- **Aviso de obsolescencia en las pruebas:** Starlette indica que `httpx` en su cliente de pruebas está obsoleto y sugiere `httpx2`. Es un aviso, no un error; no se ha cambiado nada.
+- **Debilidad detectada en la configuración:** los ajustes se leen en cada petición y no se validan al arrancar. Un valor no numérico en `NEMOTEL_TELEMETRY_INTERVAL_MS` haría que el servidor arrancara bien y fallara en la primera consulta (previsto, aún sin probar).
+
+### 2026-12-02 · Fase 1.1: contrato de datos
+
+- Creados `schemas.py` y `test_salud_schemas.py` (secciones 4.9 y 4.10).
+- **Resultado de las pruebas:** `10 passed` (2 de la Fase 0 y 8 nuevas), con el aviso de `httpx` ya descrito.
+- **Comprobación manual 1** (métrica válida): devuelve `{"value":91.0,"unit":"%","state":"warning","thresholds":null,"ts":"…Z","source":"demo"}`.
+- **Comprobación manual 2** (estado inventado `"raro"`): falla con `ValidationError`, `Input should be 'ok', 'warning', 'serious', 'critical', 'nodata' or 'na'`.
+
+> [!note] Dos observaciones del comportamiento
+> - El valor `91` (entero) se devuelve como `91.0`: Pydantic lo convierte a decimal porque el campo admite `float | str | None`. Para el frontend es equivalente, pero conviene saberlo.
+> - Si no se indican umbrales, la respuesta los devuelve como `null`, no los omite.
+
+**Siguiente paso:** 1.2, los modelos de cada bloque de la pantalla de Salud.

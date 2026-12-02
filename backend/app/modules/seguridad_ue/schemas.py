@@ -63,7 +63,9 @@ class Observacion(BaseModel):
     serie_ul: list[Punto] = Field(default_factory=list)  # subida de los últimos minutos, de antigua a reciente
     registros_ultimo_min: int | None = None   # intentos de registro en el último minuto
     fallos_registro_ultimo_min: int | None = None  # intentos fallidos en el último minuto
-    bloqueado: bool = False                   # ya bloqueado (por el servicio de acciones, cuando exista)
+    bloqueado: bool = False                   # bloqueado desde este módulo (historial.py)
+    limitado: bool = False                    # con la subida limitada desde este módulo (laboratorio.py)
+    controlable: bool = False                 # el módulo puede actuar sobre él (el UE que lanza el laboratorio)
 
 
 class Factor(BaseModel):
@@ -80,9 +82,9 @@ class Recomendacion(BaseModel):
     accion: Accion
     motivo: str
     tramite: Tramite
-    # Aún no hay servicio compartido de acciones (docs/MODULOS.md §10): nada se ejecuta todavía.
+    # Solo se ejecuta con datos reales y el control del laboratorio activado (ajustes.py).
     ejecutable: bool = False
-    nota: str | None = None
+    nota: str | None = None  # por qué no se puede ejecutar, o qué pasará al ejecutarla
 
 
 class UE(BaseModel):
@@ -105,6 +107,7 @@ class UE(BaseModel):
     seguridad: EstadoSeguridad
     factores: list[Factor] = Field(default_factory=list)
     recomendacion: Recomendacion | None = None
+    limitado: bool = False                    # tiene la subida limitada (acción «limitar»)
     source: str                               # «mock» o «real»
 
 
@@ -126,6 +129,8 @@ class Panorama(BaseModel):
     modo: Modo
     resumen: Resumen
     ues: list[UE]            # ordenados de mayor a menor riesgo; los que no tienen datos, al final
+    acciones_disponibles: list[Accion] = Field(default_factory=list)  # las que se pueden ejecutar ahora
+    avisos: list[str] = Field(default_factory=list)  # por qué faltan datos (fuente real)
 
 
 class Regla(BaseModel):
@@ -142,3 +147,85 @@ class EstadoModo(BaseModel):
 
     modo: Modo
     descripcion: str
+
+
+# --- Laboratorio: control, simulador de ataques y acciones --------------------------------------
+
+
+class AccionLab(str, Enum):
+    """Acciones de control del laboratorio (la secuencia del portal de Edison)."""
+
+    preparar_red = "preparar_red"    # ruta del equipo a los UEs y espacio de nombres del UE
+    iniciar_core = "iniciar_core"
+    parar_core = "parar_core"
+    iniciar_gnb = "iniciar_gnb"
+    parar_gnb = "parar_gnb"          # para también el UE
+    reiniciar_gnb = "reiniciar_gnb"  # y vuelve a lanzar el UE si estaba en marcha
+    iniciar_ue = "iniciar_ue"        # reinicia el gNB si hace falta (con ZMQ el UE necesita un gNB recién arrancado)
+    parar_ue = "parar_ue"
+    reiniciar_ue = "reiniciar_ue"
+
+
+class Direccion(str, Enum):
+    subida = "subida"   # el UE envía (uplink)
+    bajada = "bajada"   # el UE recibe (downlink)
+
+
+class Protocolo(str, Enum):
+    udp = "udp"   # caudal fijo: inunda aunque la celda no dé más
+    tcp = "tcp"   # se adapta a la celda
+
+
+class EstadoControl(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/control. Lo que no se puede comprobar llega como None."""
+
+    habilitado: bool
+    motivo: str | None = None           # por qué está desactivado
+    ocupado: bool = False
+    accion_en_curso: str | None = None
+    mensaje: str | None = None          # resultado o progreso de la última acción
+    core: bool | None = None
+    gnb: bool | None = None
+    n2: bool | None = None              # asociación SCTP del gNB con el AMF
+    ue: bool | None = None
+    ue_ip: str | None = None
+    simulador_activo: bool = False
+    simulador_mensaje: str | None = None
+
+
+class Respuesta(BaseModel):
+    ok: bool
+    mensaje: str
+
+
+class FaseRegistro(BaseModel):
+    nombre: str
+    segundos: float
+
+
+class RegistroHist(BaseModel):
+    inicio: datetime
+    ok: bool
+    causa: str | None = None
+    rnti: str | None = None
+    ip: str | None = None
+    imsi: str | None = None
+    duracion_s: float
+    fases: list[FaseRegistro]
+
+
+class EventoHist(BaseModel):
+    ts: datetime
+    tipo: str                 # estado | accion | simulador | control
+    ue: str | None = None
+    detalle: str
+    resultado: str            # ok | error | info
+
+
+class Historial(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/historial."""
+
+    disponible: bool
+    motivo: str | None = None
+    registros: list[RegistroHist] = Field(default_factory=list)
+    eventos: list[EventoHist] = Field(default_factory=list)

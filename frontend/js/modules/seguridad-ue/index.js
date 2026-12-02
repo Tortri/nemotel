@@ -5,8 +5,11 @@
 //   2. El backend evalúa cada UE con sus reglas (riesgo, estado, recomendación): aquí solo se pinta.
 //   3. El operador elige la política de mitigación (POST /modo) y selecciona un UE para ver
 //      por qué se marcó y su tráfico frente a lo habitual.
-//   4. Las acciones (limitar, bloquear, liberar) se muestran pero aún no se ejecutan: falta el
-//      servicio compartido de acciones (docs/MODULOS.md, sección 10).
+//   4. Con datos reales y el control activado (backend con sudo y NEMOTEL_SEGURIDAD_CONTROL=1),
+//      la acción recomendada (limitar, bloquear, liberar) se ejecuta al pulsar su botón, y los
+//      paneles del laboratorio (laboratorio.js) arrancan y paran el core, el gNB y el UE y lanzan
+//      el simulador de ataques. Todo queda en el historial. Cuando exista el servicio compartido de
+//      acciones (docs/MODULOS.md, sección 10), las acciones pasarán por él.
 //
 // La API es /api/seguridad_ue/... (con guion bajo: es el nombre de la carpeta del backend).
 
@@ -20,6 +23,7 @@ import { bar } from "../../shared/bar.js";
 import { panelHead } from "../../shared/panel.js";
 import { stateMessage } from "../../shared/state-message.js";
 import { trafficChart } from "./chart.js";
+import { confirmar, panelControl, panelHistorial, panelSimulador, esperaConfirmacion, postAccion } from "./laboratorio.js";
 
 const API = "/api/seguridad_ue";
 
@@ -49,8 +53,13 @@ const mbps = (v) => (typeof v === "number" ? withUnit(fmt1(v), "Mb/s") : "—");
 const ueName = (ue) => (ue.rnti ? `UE ${String(ue.rnti).replace(/^0x/i, "")}` : ue.id);
 
 async function load() {
-  const [panorama, modo] = await Promise.all([getJSON(`${API}/panorama`), getJSON(`${API}/modo`)]);
-  return { panorama, modo };
+  const [panorama, modo, control, historial] = await Promise.all([
+    getJSON(`${API}/panorama`),
+    getJSON(`${API}/modo`),
+    getJSON(`${API}/control`),
+    getJSON(`${API}/historial`),
+  ]);
+  return { panorama, modo, control, historial };
 }
 
 export default {
@@ -59,11 +68,12 @@ export default {
   styles: ["css/seguridad-ue.css"],
 
   mount(container, { store, toast }) {
-    const local = { data: null, selected: null, changingMode: false };
+    const local = { data: null, selected: null, changingMode: false, confirmacion: { clave: null, hasta: 0 } };
     const cleanups = [];
 
     // --- Esqueleto --------------------------------------------------------------------------
     const modeDesc = h("p", { class: "su-mode__desc" }, "—");
+    const modeNote = h("span", {}, "—");
     const modeButtons = MODOS.map((m) =>
       h("button", { type: "button", "aria-pressed": "false", onClick: () => changeMode(m.id) }, m.label),
     );
@@ -78,23 +88,17 @@ export default {
         right: h("div", { class: "seg", role: "group", "aria-label": "Política de mitigación" }, modeButtons),
       }),
       modeDesc,
-      h(
-        "p",
-        { class: "su-note" },
-        icon("info", { size: 16 }),
-        h(
-          "span",
-          {},
-          "Las acciones aún no se ejecutan: falta el servicio compartido de acciones (docs/MODULOS.md, sección 10). ",
-          "Por ahora el módulo detecta, explica y recomienda.",
-        ),
-      ),
+      h("p", { class: "su-note" }, icon("info", { size: 16 }), modeNote),
     );
 
     const tablePanel = h("section", { class: "panel", "aria-labelledby": "su-ues-titulo" });
     const chartPanel = h("section", { class: "panel", "aria-labelledby": "su-trafico-titulo" });
     const whyPanel = h("section", { class: "panel", "aria-labelledby": "su-motivos-titulo" });
     const rulesPanel = h("section", { class: "panel", "aria-labelledby": "su-reglas-titulo" });
+    const refrescar = () => stream.refreshNow();
+    const lab = panelControl({ api: API, toast, refrescar });
+    const sim = panelSimulador({ api: API, toast, refrescar });
+    const hist = panelHistorial();
 
     const root = h(
       "div",
@@ -102,24 +106,35 @@ export default {
       modePanel,
       tablePanel,
       h("div", { class: "su__detail" }, chartPanel, whyPanel),
+      h("div", { class: "su__lab" }, lab.panel, sim.panel),
+      hist.panel,
       rulesPanel,
     );
     container.append(root);
     tablePanel.append(h("div", { class: "skeleton", "aria-hidden": "true" }));
 
     // --- Política de mitigación ---------------------------------------------------------------
-    function renderMode(modo) {
+    function renderMode(modo, panorama, control) {
       for (const [i, m] of MODOS.entries()) {
         modeButtons[i].setAttribute("aria-pressed", String(m.id === modo.modo));
         modeButtons[i].disabled = local.changingMode;
       }
       modeDesc.textContent = modo.descripcion;
+      if (panorama.acciones_disponibles.length > 0) {
+        modeNote.textContent =
+          "La acción recomendada se ejecuta al pulsar su botón (esa es tu aprobación) y queda en el historial. " +
+          "Solo se actúa sobre el UE que lanza el laboratorio.";
+      } else if (modo.modo === "avisar") {
+        modeNote.textContent = "Modo «solo avisar»: el módulo detecta y explica, pero no ejecuta ninguna acción.";
+      } else {
+        modeNote.textContent = `Las acciones no se ejecutan ahora. ${control.motivo ?? ""}`.trim();
+      }
     }
 
     async function changeMode(modo) {
       if (local.changingMode || local.data?.modo.modo === modo) return;
       local.changingMode = true;
-      if (local.data) renderMode(local.data.modo);
+      if (local.data) renderMode(local.data.modo, local.data.panorama, local.data.control);
       try {
         const nuevo = await postJSON(`${API}/modo?modo=${encodeURIComponent(modo)}`);
         toast(`Política de mitigación: ${MODOS.find((m) => m.id === nuevo.modo)?.label ?? nuevo.modo}`);
@@ -166,6 +181,9 @@ export default {
           right: summary(p),
         }),
       );
+      for (const aviso of p.avisos) {
+        tablePanel.append(h("p", { class: "su-note su-note--warning" }, icon("alert-triangle", { size: 16 }), h("span", {}, aviso)));
+      }
       if (p.ues.length === 0) {
         tablePanel.append(
           stateMessage({
@@ -207,7 +225,12 @@ export default {
             h("div", { class: "cell-sub" }, ue.dnn ? `DNN ${ue.dnn}` : "Sin sesión PDU"),
           ),
           riskCell(ue),
-          h("td", {}, badge(ue.estado, { label: SEGURIDAD[ue.seguridad] ?? ue.seguridad, compact: true })),
+          h(
+            "td",
+            {},
+            badge(ue.estado, { label: SEGURIDAD[ue.seguridad] ?? ue.seguridad, compact: true }),
+            ue.limitado && h("div", { class: "cell-sub" }, "Subida limitada"),
+          ),
           h(
             "td",
             { class: "num-col" },
@@ -371,22 +394,59 @@ export default {
               h("p", { class: "su-rec__motivo" }, rec.motivo),
               rec.nota && h("p", { class: "su-rec__nota mono" }, rec.nota),
             ),
-            rec.accion !== "vigilar" &&
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "btn",
-                  "aria-disabled": String(!rec.ejecutable),
-                  title: rec.ejecutable ? null : rec.nota,
-                  onClick: () => {
-                    if (!rec.ejecutable) toast("Aún no se puede ejecutar: falta el servicio compartido de acciones");
-                  },
-                },
-                ACCION[rec.accion] ?? rec.accion,
-              ),
+            rec.accion !== "vigilar" && recButton(ue, rec),
           ),
         );
+      }
+    }
+
+    // Botón de la recomendación: bloquear pide una segunda pulsación, porque corta el servicio del UE
+    function recButton(ue, rec) {
+      const clave = `${rec.accion}:${ue.id}`;
+      const ocupado = Boolean(local.data?.control.ocupado);
+      const espera = esperaConfirmacion(local.confirmacion, clave);
+      const label = ACCION[rec.accion] ?? rec.accion;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: `btn${espera ? " btn--active" : ""}`,
+          "aria-disabled": String(!rec.ejecutable || ocupado),
+          title: rec.ejecutable ? (ocupado ? "Hay otra acción en curso" : null) : rec.nota,
+          onClick: () => runRecommendation(ue, rec, clave, label),
+        },
+        espera ? `¿${label}? Pulsa otra vez` : label,
+      );
+    }
+
+    async function execute(ue, rec, label) {
+      try {
+        const r = await postAccion(`${API}/acciones/${encodeURIComponent(rec.accion)}?ue=${encodeURIComponent(ue.id)}`);
+        toast(r.mensaje);
+      } catch (error) {
+        toast(`No se pudo ${label.toLowerCase()}: ${error.message}`);
+      } finally {
+        stream.refreshNow();
+      }
+    }
+
+    function runRecommendation(ue, rec, clave, label) {
+      if (!rec.ejecutable) {
+        toast(rec.nota ?? "Esta acción no se puede ejecutar ahora");
+        return;
+      }
+      if (local.data?.control.ocupado) {
+        toast("Hay otra acción en curso; espera a que termine");
+        return;
+      }
+      if (rec.accion !== "bloquear") {
+        execute(ue, rec, label);
+        return;
+      }
+      if (!confirmar(local.confirmacion, clave, () => execute(ue, rec, label))) {
+        toast(`Pulsa otra vez «${label}» para confirmar: el UE se parará y no podrá volver a iniciarse hasta liberarlo`);
+        render();
+        setTimeout(render, 5100);
       }
     }
 
@@ -445,7 +505,7 @@ export default {
         h(
           "p",
           { class: "panel__foot" },
-          "Registro de auditoría de acciones: llegará con el servicio compartido de acciones. El modelo de aprendizaje automático podrá sustituir o complementar estas reglas.",
+          "Cada cambio de clasificación y cada acción ejecutada quedan en el historial. El modelo de aprendizaje automático podrá sustituir o complementar estas reglas.",
         ),
       );
     }
@@ -460,7 +520,10 @@ export default {
       if (!data) return;
       const p = data.panorama;
       if (!p.ues.some((u) => u.id === local.selected)) local.selected = p.ues[0]?.id ?? null;
-      renderMode(data.modo);
+      renderMode(data.modo, p, data.control);
+      lab.update(data.control);
+      sim.update(data.control);
+      hist.update(data.historial, p.source);
       renderTable(p);
       const ue = p.ues.find((u) => u.id === local.selected);
       chartPanel.hidden = whyPanel.hidden = !ue;

@@ -1,5 +1,7 @@
 """Pruebas del módulo Seguridad UE: reglas de detección, datos de ejemplo, recuento de
-registros, contrato, rutas de la API y comprobaciones estáticas de su pantalla."""
+registros, contrato, rutas de la API y comprobaciones estáticas de su pantalla.
+
+La fuente real, el historial y el control del laboratorio están en test_seguridad_ue_real.py."""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -202,13 +204,59 @@ def test_la_gravedad_de_un_factor_usa_la_misma_escala_que_el_riesgo():
             assert ue.factores[0].estado is ue.estado
 
 
-def test_ninguna_accion_es_ejecutable_hasta_que_exista_el_servicio_de_acciones():
+def test_sin_control_del_laboratorio_ninguna_accion_es_ejecutable():
     for o in mock.observaciones(AHORA):
         ue = evaluar(o, Modo.automatico)
         if ue.recomendacion:
             assert ue.recomendacion.ejecutable is False
             if ue.recomendacion.accion is not Accion.vigilar:
-                assert "servicio compartido de acciones" in ue.recomendacion.nota
+                assert ue.recomendacion.nota == reglas.NOTA_ACCIONES
+
+
+TODAS = frozenset({Accion.limitar, Accion.bloquear, Accion.liberar})
+INUNDACION = dict(ul_mbps=12.0, serie_ul=serie([1.0] * 10 + [12.0] * 3), controlable=True)
+
+
+@pytest.mark.parametrize(
+    "modo, nota",
+    [(Modo.semiautomatico, reglas.NOTA_APROBACION), (Modo.automatico, reglas.NOTA_AUTOMATICO)],
+)
+def test_con_el_control_activado_la_recomendacion_se_puede_ejecutar(modo, nota):
+    rec = reglas.evaluar(obs(**INUNDACION), modo, "real", TODAS).recomendacion
+    assert (rec.accion, rec.ejecutable, rec.nota) == (Accion.limitar, True, nota)
+
+
+def test_en_modo_solo_avisar_nada_es_ejecutable_ni_esta_disponible():
+    rec = reglas.evaluar(obs(**INUNDACION), Modo.avisar, "real", TODAS).recomendacion
+    assert (rec.ejecutable, rec.nota) == (False, reglas.NOTA_MODO_AVISAR)
+    p = reglas.panorama([obs(**INUNDACION)], Modo.avisar, "real", AHORA, TODAS)
+    assert p.acciones_disponibles == []
+
+
+def test_solo_se_actua_sobre_el_ue_del_laboratorio():
+    rec = reglas.evaluar(obs(**{**INUNDACION, "controlable": False}), Modo.semiautomatico, "real", TODAS).recomendacion
+    assert (rec.ejecutable, rec.nota) == (False, reglas.NOTA_NO_CONTROLABLE)
+
+
+def test_una_accion_que_el_laboratorio_no_ofrece_no_es_ejecutable():
+    rec = reglas.evaluar(obs(**INUNDACION), Modo.semiautomatico, "real", frozenset({Accion.bloquear})).recomendacion
+    assert (rec.ejecutable, rec.nota) == (False, reglas.NOTA_NO_DISPONIBLE)
+
+
+def test_el_motivo_de_que_no_haya_acciones_llega_a_la_nota():
+    rec = reglas.evaluar(obs(**INUNDACION), Modo.semiautomatico, "real", frozenset(), "Falta sudo").recomendacion
+    assert (rec.ejecutable, rec.nota) == (False, "Falta sudo")
+
+
+def test_un_ue_limitado_recomienda_quitar_el_limite_salvo_si_sigue_siendo_sospechoso():
+    limitado = reglas.evaluar(obs(ul_mbps=0.9, serie_ul=serie([0.9] * 13), limitado=True), Modo.semiautomatico, "real")
+    assert limitado.limitado is True and limitado.seguridad is EstadoSeguridad.normal
+    assert limitado.recomendacion.accion is Accion.liberar
+    critico = reglas.evaluar(obs(registros_ultimo_min=12, fallos_registro_ultimo_min=8, limitado=True), Modo.semiautomatico, "real")
+    assert critico.recomendacion.accion is Accion.bloquear
+    # Limitado y aún sospechoso (aquí por fallos de registro, riesgo 50): limitar ya no basta
+    sigue = reglas.evaluar(obs(registros_ultimo_min=1, fallos_registro_ultimo_min=8, limitado=True), Modo.semiautomatico, "real")
+    assert (sigue.seguridad, sigue.riesgo, sigue.recomendacion.accion) == (EstadoSeguridad.sospechoso, 50, Accion.bloquear)
 
 
 # --- Panorama y datos de ejemplo ------------------------------------------------------------
@@ -353,6 +401,75 @@ def test_el_modulo_se_monta_con_el_nombre_de_la_carpeta(client):
     rutas = client.get("/openapi.json").json()["paths"]
     assert "/api/seguridad_ue/panorama" in rutas
     assert not any(r.startswith("/api/seguridad-ue") for r in rutas)
+
+
+def test_el_panorama_publica_acciones_y_avisos(client):
+    p = client.get("/api/seguridad_ue/panorama").json()
+    assert p["acciones_disponibles"] == [] and p["avisos"] == []
+
+
+def test_con_datos_de_ejemplo_el_control_esta_desactivado_y_no_consulta_el_equipo(client):
+    r = client.get("/api/seguridad_ue/control")
+    assert r.status_code == 200
+    estado = r.json()
+    assert estado["habilitado"] is False and "NEMOTEL_SOURCE=real" in estado["motivo"]
+    assert estado["core"] is None and estado["gnb"] is None and estado["ue"] is None
+
+
+def test_el_historial_de_ejemplo_tiene_registros_y_eventos(client):
+    client.get("/api/seguridad_ue/panorama")
+    h = client.get("/api/seguridad_ue/historial").json()
+    assert h["disponible"] is True
+    assert len(h["registros"]) == 11 and sum(not r["ok"] for r in h["registros"]) == 9
+    assert any(e["tipo"] == "estado" and e["ue"] == "ue-4603" for e in h["eventos"])
+
+
+@pytest.fixture()
+def local():
+    """Cliente que llama como lo hace la pantalla: desde este equipo y con la cabecera X-Nemotel."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    try:
+        return TestClient(
+            app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 50000), headers={"X-Nemotel": "1"}
+        )
+    except TypeError:  # Starlette antiguo: su TestClient no deja elegir la IP del cliente
+        pytest.skip("este Starlette no permite fijar la IP del cliente de pruebas")
+
+
+@pytest.mark.parametrize(
+    "ruta",
+    [
+        "/api/seguridad_ue/control/iniciar_ue",
+        "/api/seguridad_ue/simulador?mbps=20&segundos=60",
+        "/api/seguridad_ue/simulador/parar",
+        "/api/seguridad_ue/acciones/bloquear?ue=ue-4603",
+    ],
+)
+def test_las_rutas_con_efecto_exigen_este_equipo_y_la_cabecera(client, local, ruta):
+    assert client.post(ruta).status_code == 403  # Host «testserver» y sin cabecera
+    sin_cabecera = local.post(ruta, headers={"X-Nemotel": ""})
+    assert sin_cabecera.status_code == 403 and "X-Nemotel" in sin_cabecera.json()["detail"]
+    # Desde este equipo y con la cabecera, con datos de ejemplo responden 403 con el motivo
+    r = local.post(ruta)
+    assert r.status_code == 403 and "NEMOTEL_SOURCE=real" in r.json()["detail"]
+
+
+def test_una_accion_de_control_desconocida_se_rechaza(local):
+    assert local.post("/api/seguridad_ue/control/formatear").status_code == 422
+
+
+def test_el_host_se_compara_sin_puerto():
+    pytest.importorskip("fastapi")
+    from app.modules.seguridad_ue.router import _nombre_host
+
+    assert _nombre_host("127.0.0.1:8000") == "127.0.0.1"
+    assert _nombre_host("[::1]:8000") == "::1"
+    assert _nombre_host("LocalHost") == "localhost"
+    assert _nombre_host("127.0.0.1.evil.com") == "127.0.0.1.evil.com"
 
 
 # --- Pantalla (comprobaciones estáticas, sin navegador) --------------------------------------

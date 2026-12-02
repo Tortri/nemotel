@@ -16,6 +16,7 @@ Todas las funciones aceptan `ahora` para poder fijar la fecha en las pruebas.
 from datetime import datetime, timedelta, timezone
 
 from ..schemas import Observacion, Punto
+from .registros_ue import Intento
 
 SOURCE = "mock"
 PASO = timedelta(seconds=30)  # una muestra cada 30 s
@@ -108,4 +109,24 @@ def observaciones(ahora: datetime | None = None) -> list[Observacion]:
             id="ue-4606",
             rnti="0x4606",
         ),
+    ]
+
+
+def intentos_ejemplo(ahora: datetime | None = None) -> list[tuple[str, Intento]]:
+    """(IMSI, intento) de ejemplo para el historial de registros: registros correctos de ue-4601 y
+    ue-4602 y los fallos de la tormenta de ue-4603. Marcas en UTC sin zona, como ue.log."""
+    ahora = (ahora or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+
+    def intento(hace_s: float, ok: bool, rnti: str, ip: str | None = None, causa: str = "") -> Intento:
+        fases = [("Búsqueda y acceso aleatorio", 1.18), ("Conexión RRC", 0.05)]
+        fases.append(("Registro y sesión PDU", 0.62) if ok else ("Hasta el fallo", 0.31))
+        inicio = ahora - timedelta(seconds=hace_s)
+        fin = inicio + timedelta(seconds=sum(s for _n, s in fases))
+        return Intento(inicio=inicio, ok=ok, causa=causa, rnti=rnti, ip=ip, fin=fin, fases=fases)
+
+    rechazo = "El core rechazó el registro (Registration Reject)"
+    return [
+        ("001010123456780", intento(900, True, "0x4601", "10.45.1.2")),
+        ("001010123456781", intento(840, True, "0x4602", "10.45.1.3")),
+        *[("001010123456782", intento(55 - 6 * i, False, "0x4603", causa=rechazo)) for i in range(9)],
     ]

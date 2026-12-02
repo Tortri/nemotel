@@ -38,7 +38,7 @@ RATIO_ALTO = 6.0
 PUNTOS_UL_AVISO = 35
 PUNTOS_UL_ALTO = 60
 VENTANA_RECIENTE = 3      # últimos puntos de la serie: lo actual, excluido de la línea base
-MIN_HISTORIAL = 10        # puntos de historial necesarios para calcular la línea base
+MIN_HISTORIAL = 6         # puntos de historial necesarios para calcular la línea base
 
 # Tormenta de señalización: muchos intentos de registro en un minuto
 REGISTROS_AVISO = 5
@@ -58,8 +58,16 @@ RIESGO_SOSPECHOSO = 50
 RIESGO_CRITICO = 75   # a partir de aquí se recomienda bloquear en vez de limitar
 
 NOTA_ACCIONES = (
-    "Aún no se ejecuta: falta el servicio compartido de acciones (docs/MODULOS.md, sección 10)."
+    "No se ejecuta: hacen falta datos reales del laboratorio y el control activado "
+    "(backend con sudo y NEMOTEL_SEGURIDAD_CONTROL=1)."
 )
+NOTA_MODO_AVISAR = "Modo «solo avisar»: no se ejecutan acciones."
+NOTA_NO_DISPONIBLE = "Esta acción aún no se puede aplicar en este laboratorio."
+NOTA_NO_CONTROLABLE = (
+    "Solo se puede actuar sobre el UE que lanza el laboratorio (el de ue_zmq.conf), y este no lo es."
+)
+NOTA_APROBACION = "Se ejecuta al pulsar el botón (tu aprobación) y queda en el historial."
+NOTA_AUTOMATICO = "La ejecución automática aún no está activada: se ejecuta al pulsar el botón."
 
 REGLAS = [
     Regla(
@@ -213,11 +221,25 @@ def _tramite(accion: Accion, modo: Modo) -> Tramite:
     return Tramite.automatica
 
 
-def _recomendacion(seguridad: EstadoSeguridad, riesgo: int | None, modo: Modo) -> Recomendacion | None:
+def _recomendacion(
+    seguridad: EstadoSeguridad,
+    riesgo: int | None,
+    modo: Modo,
+    disponibles: frozenset[Accion],
+    motivo_no_disponible: str,
+    limitado: bool = False,
+    controlable: bool = False,
+) -> Recomendacion | None:
+    critico = seguridad is EstadoSeguridad.sospechoso and riesgo is not None and riesgo >= RIESGO_CRITICO
     if seguridad is EstadoSeguridad.bloqueado:
         accion, motivo = Accion.liberar, "El UE está bloqueado. Libéralo solo cuando se haya revisado la causa."
-    elif seguridad is EstadoSeguridad.sospechoso and riesgo is not None and riesgo >= RIESGO_CRITICO:
+    elif critico:
         accion, motivo = Accion.bloquear, "Riesgo crítico: aislar el UE para proteger la celda y el core."
+    elif limitado and seguridad is EstadoSeguridad.sospechoso:
+        accion, motivo = Accion.bloquear, "Sigue siendo sospechoso con la subida limitada: aislar el UE."
+    elif limitado:
+        # El límite le impide superar el umbral de subida: lo siguiente es quitarlo tras revisarlo
+        accion, motivo = Accion.liberar, "Tiene la subida limitada. Quita el límite cuando se haya revisado el UE."
     elif seguridad is EstadoSeguridad.sospechoso:
         accion, motivo = Accion.limitar, "Riesgo alto: limitar su caudal mientras se investiga."
     elif seguridad is EstadoSeguridad.observacion:
@@ -225,17 +247,34 @@ def _recomendacion(seguridad: EstadoSeguridad, riesgo: int | None, modo: Modo) -
     else:
         return None
     tramite = _tramite(accion, modo)
-    return Recomendacion(
-        accion=accion,
-        motivo=motivo,
-        tramite=tramite,
-        ejecutable=False,
-        nota=None if accion is Accion.vigilar else NOTA_ACCIONES,
-    )
+    if accion is Accion.vigilar:
+        return Recomendacion(accion=accion, motivo=motivo, tramite=tramite)
+    if modo is Modo.avisar:
+        ejecutable, nota = False, NOTA_MODO_AVISAR
+    elif not disponibles:
+        ejecutable, nota = False, motivo_no_disponible
+    elif not controlable:
+        ejecutable, nota = False, NOTA_NO_CONTROLABLE
+    elif accion not in disponibles:
+        ejecutable, nota = False, NOTA_NO_DISPONIBLE
+    else:
+        ejecutable = True
+        nota = NOTA_AUTOMATICO if modo is Modo.automatico else NOTA_APROBACION
+    return Recomendacion(accion=accion, motivo=motivo, tramite=tramite, ejecutable=ejecutable, nota=nota)
 
 
-def evaluar(obs: Observacion, modo: Modo, source: str) -> UE:
-    """Aplica todas las reglas a un UE y devuelve su evaluación completa."""
+def evaluar(
+    obs: Observacion,
+    modo: Modo,
+    source: str,
+    disponibles: frozenset[Accion] = frozenset(),
+    motivo_no_disponible: str = NOTA_ACCIONES,
+) -> UE:
+    """Aplica todas las reglas a un UE y devuelve su evaluación completa.
+
+    `disponibles` son las acciones que se pueden ejecutar ahora mismo en el laboratorio; si no hay
+    ninguna, `motivo_no_disponible` explica por qué (datos de ejemplo, control desactivado…).
+    """
     base = linea_base_ul(obs.serie_ul)
     ratio = (
         round(obs.ul_mbps / max(base, PISO_BASE_MBPS), 1)
@@ -287,14 +326,25 @@ def evaluar(obs: Observacion, modo: Modo, source: str) -> UE:
         estado=estado,
         seguridad=seguridad,
         factores=sorted(factores, key=lambda f: f.puntos, reverse=True),
-        recomendacion=_recomendacion(seguridad, riesgo, modo),
+        recomendacion=_recomendacion(
+            seguridad, riesgo, modo, disponibles, motivo_no_disponible, obs.limitado, obs.controlable
+        ),
+        limitado=obs.limitado,
         source=source,
     )
 
 
-def panorama(observaciones: list[Observacion], modo: Modo, source: str, ahora: datetime) -> Panorama:
+def panorama(
+    observaciones: list[Observacion],
+    modo: Modo,
+    source: str,
+    ahora: datetime,
+    disponibles: frozenset[Accion] = frozenset(),
+    motivo_no_disponible: str = NOTA_ACCIONES,
+    avisos: list[str] | None = None,
+) -> Panorama:
     """Evalúa todos los UEs y los ordena de mayor a menor riesgo (los que no tienen datos, al final)."""
-    ues = [evaluar(o, modo, source) for o in observaciones]
+    ues = [evaluar(o, modo, source, disponibles, motivo_no_disponible) for o in observaciones]
     ues.sort(key=lambda u: (u.riesgo is None, -(u.riesgo or 0), u.id))
 
     def cuantos(s: EstadoSeguridad) -> int:
@@ -314,4 +364,6 @@ def panorama(observaciones: list[Observacion], modo: Modo, source: str, ahora: d
             sin_datos=cuantos(EstadoSeguridad.sin_datos),
         ),
         ues=ues,
+        acciones_disponibles=sorted(disponibles, key=lambda a: a.value) if modo is not Modo.avisar else [],
+        avisos=avisos or [],
     )

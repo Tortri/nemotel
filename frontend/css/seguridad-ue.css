@@ -225,11 +225,132 @@
   white-space: nowrap;
 }
 
+/* Avisos de la fuente real (faltan datos) */
+.su-note--warning .icon {
+  color: var(--st-warning);
+}
+
+.su-note + .su-note {
+  margin-top: 8px;
+}
+
+/* Laboratorio y simulador */
+.su__lab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.su-lab__estado {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.su-lab__estado > div {
+  padding: 8px;
+  border-radius: var(--r-ctl);
+  background: var(--tile);
+}
+
+.su-lab__estado dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 0;
+}
+
+.su-lab__ip {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.su-lab__botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: 12px;
+}
+
+.su-lab__grupo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.su-lab__pieza {
+  min-width: 36px;
+}
+
+.su-lab__msg {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.su-sim__campos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: 12px;
+}
+
+.su-sim__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.su-sim__num {
+  width: 96px;
+}
+
+/* Historial */
+.su-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.su-hist > .su-note {
+  margin-top: 0;
+}
+
+.su-hist__titulo {
+  margin-bottom: 8px;
+  font: 600 14px/20px var(--font-sans);
+}
+
+.su-hist__tabla {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.su-hist__detalle {
+  min-width: 240px;
+}
+
+.su-hist__tabla td {
+  vertical-align: top;
+}
+
 @media (max-width: 1100px) {
-  .su__detail { grid-template-columns: minmax(0, 1fr); }
+  .su__detail,
+  .su__lab { grid-template-columns: minmax(0, 1fr); }
+  .su-lab__estado { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
   .su-tiles { grid-template-columns: minmax(0, 1fr); }
   .su-rec { flex-direction: column; align-items: stretch; }
+}
+
+.su-hist__tabla td.mono {
+  white-space: nowrap;
 }

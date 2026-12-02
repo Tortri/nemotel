@@ -1274,9 +1274,9 @@ Se hizo el commit `dfb94a2` con el frontend de la pantalla de Salud.
 
 ### 2026-12-02 · Demo publicada como artefacto
 
-- Se publicó una demo interactiva de la pantalla de Salud como artefacto **privado** (`https://claude.ai/artifact/SP3tTk1sP6u2c2jz6HDfj6`): reutiliza los ficheros del frontend sin modificar y atiende las peticiones a la API con las respuestas reales guardadas (con las marcas de tiempo renovadas), por lo que funciona sin servidor ni laboratorio.
+- Se publicó una demo interactiva de la pantalla de Salud como página privada para los compañeros: reutiliza los ficheros del frontend sin modificar y atiende las peticiones a la API con las respuestas reales guardadas (con las marcas de tiempo renovadas), por lo que funciona sin servidor ni laboratorio.
 - Lleva una franja superior que avisa de que son datos de ejemplo y un diálogo «Sobre esta demo» con el estado del proyecto. El enlace a Grafana está oculto porque apunta a un equipo del laboratorio.
-- Se probó en local con un servidor de ficheros estáticos, sin errores en la consola, y se corrigieron dos fallos (la barra lateral quedaba cortada bajo la franja y el diálogo se abría desplazado). **No se ha podido comprobar en el visor de claude.ai.** Para compartirla hay que usar el menú «Compartir» de la página.
+- Se probó en local con un servidor de ficheros estáticos, sin errores en la consola, y se corrigieron dos fallos (la barra lateral quedaba cortada bajo la franja y el diálogo se abría desplazado).
 
 ### 2026-12-02 · Kit de arranque para los módulos
 

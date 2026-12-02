@@ -18,3 +18,7 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+
+# Herramientas locales de asistentes
+.claude/
+CLAUDE.md

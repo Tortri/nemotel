@@ -1313,3 +1313,10 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - Umbrales y evaluador (5153dd1), datos reales (b4c6489), frontend con snapshot y ventanas (e91c35c) y scripts de arranque (46e74a1). Detalle en la sección 4.28.
 - **Pruebas:** 244 pasan. Verificado en vivo con el core y la pila; falta probar con gNB y UE reales (necesitan `sudo` del usuario).
 - **Pendiente del usuario:** subir los commits a GitHub (`git push`), activar la protección de `main`, rellenar CODEOWNERS.
+
+### 2026-12-02 · Primera prueba con gNB y UE reales
+
+- Con gNB y UE arrancados, la API real muestra el gNB (RAM ≈ 17,8 %, CPU ≈ 9,5 %, 13 hilos, `SCHED_OTHER`), el core con 1 UE registrado y 1 sesión PDU, y 1 UE en celda (RNTI `0x4601`, sin tráfico). Sin errores en `errors`.
+- **Estado global «Aviso»** por la temperatura del SoC (78 °C frente al umbral de 75 °C): es una alerta real del equipo, no un fallo de la aplicación.
+- **Hallazgo:** `process-exporter` contó 0 procesos de `gnb`, `srsue` y `5gc` aunque estaban corriendo, y la pantalla decía «gNB detenido» (falso crítico). Tras reiniciar solo ese contenedor, los contó bien (gnb 1, srsue 2, 5gc 6). Causa no investigada a fondo; hay que vigilar si se repite cuando el laboratorio se reinicia con la pila ya levantada. Si ocurre: `docker compose -f deploy/compose.monitoring.yml restart process-exporter`.
+- SNR y BLER del UE salen vacíos («—») mientras no hay tráfico: el gNB envía −99,9 (sin medida) y se interpreta como «sin dato», no como 0.

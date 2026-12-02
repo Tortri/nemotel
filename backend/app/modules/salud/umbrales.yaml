@@ -1,0 +1,34 @@
+# Umbrales de salud de NEMOTEL. Es el único sitio donde se decide qué es «aviso» y qué es «crítico».
+#
+# Cada medida tiene `warn` (aviso) y/o `crit` (crítico):
+#   sentido: alto (por defecto)  peor cuanto mayor es el valor: aviso con valor >= warn, crítico con valor >= crit
+#   sentido: bajo                peor cuanto menor es el valor: aviso con valor <= warn, crítico con valor <= crit
+# Con sentido «alto», warn debe ser <= crit; con «bajo», warn debe ser >= crit.
+#
+# Los valores son una primera propuesta: conviene ajustarlos observando el sistema sano con carga.
+# Los porcentajes de CPU y RAM son sobre el total del equipo (no sobre un núcleo).
+
+gnb:
+  ram_pct: {warn: 80, crit: 90}
+  cpu_pct: {warn: 70, crit: 90}
+
+core:
+  ram_pct: {warn: 60, crit: 80}
+  cpu_pct: {warn: 70, crit: 90}
+
+host:
+  cpu_pct:   {warn: 80, crit: 95}
+  ram_pct:   {warn: 85, crit: 95}
+  disco_pct: {warn: 80, crit: 90}
+  temp_c:    {warn: 75, crit: 85}
+
+ue:
+  snr_db:   {warn: 15, crit: 8, sentido: bajo}
+  bler_pct: {warn: 5, crit: 10}
+
+# Sondas que existen en el diseño pero no en este laboratorio (radio virtual ZeroMQ).
+# Con `aplica: false` se muestran como «No aplica» y no cuentan en el estado global.
+sondas:
+  gps_1pps: {aplica: false, motivo: "Radio virtual ZeroMQ: no hay receptor GPS"}
+  rru:      {aplica: false, motivo: "No hay unidad de radio externa"}
+  n3_upf:   {aplica: false, motivo: "La latencia de la interfaz N3 aún no se mide"}

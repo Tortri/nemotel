@@ -16,6 +16,7 @@ Unifica cuatro módulos, cada uno en su pestaña:
 nemotel/
 ├─ backend/        API en FastAPI. Un paquete por módulo en app/modules/
 ├─ frontend/       Interfaz (pendiente)
+├─ deploy/         Pila de monitorización: Prometheus y exporters (Fase 2)
 ├─ design/         Referencia visual: DESIGN.md, pantallas y logo
 ├─ CONTRIBUTING.md Cómo colaborar (ramas, módulos, convenciones)
 └─ README.md
@@ -40,6 +41,21 @@ uvicorn app.main:app --reload
 cd backend
 pytest
 ```
+
+## Monitorización (Fase 2)
+
+Prometheus, `node_exporter` y `process-exporter` en contenedores. Con el laboratorio en marcha:
+
+```bash
+docker compose -f deploy/compose.monitoring.yml up -d
+```
+
+```bash
+./deploy/verificar_fase2.sh
+```
+
+Prometheus queda en <http://127.0.0.1:9091>. Antes de arrancar, comprobad en `deploy/process-exporter/config.yml`
+que los nombres de proceso coinciden con los de vuestro equipo (`ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"`).
 
 ## Diseño
 

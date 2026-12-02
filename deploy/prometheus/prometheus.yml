@@ -1,0 +1,22 @@
+# Configuración de Prometheus (Fase 2).
+# Cada 5 s consulta los tres orígenes de métricas. Las cifras "en vivo" a 1 s llegarán
+# directamente del gNB (Fase 4-5); Prometheus aporta el histórico y las tendencias.
+
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: prometheus          # Prometheus se vigila a sí mismo
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node                # CPU, RAM, disco, red del host
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+
+  - job_name: processes           # CPU, RAM, hilos, E/S por proceso
+    static_configs:
+      - targets: ["process-exporter:9256"]

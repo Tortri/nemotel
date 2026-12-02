@@ -72,6 +72,11 @@ nemotel/
 │     ├─ test_salud_bloques.py
 │     ├─ test_salud_mock.py
 │     └─ test_salud_rutas.py
+├─ deploy/                       ← pila de monitorización (Fase 2)
+│  ├─ compose.monitoring.yml
+│  ├─ prometheus/prometheus.yml
+│  ├─ process-exporter/config.yml
+│  └─ verificar_fase2.sh
 ├─ frontend/                     ← vacío (README)
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
@@ -337,6 +342,87 @@ Conceptos que aparecen en el código:
 | `test_las_cifras_cuadran_entre_rutas` | El bitrate de la tarjeta de UEs coincide con el total de `/ues` |
 | `test_las_rutas_aparecen_en_la_documentacion_automatica` | Las cinco rutas figuran en `/openapi.json` |
 
+### 4.17 `deploy/` · pila de monitorización (Fase 2)
+
+Prometheus guarda las métricas a lo largo del tiempo; `node_exporter` y `process-exporter` son los programas que le entregan los datos del equipo y de cada proceso. Se levantan los tres con un solo fichero de Docker Compose.
+
+| Fichero | Para qué sirve |
+|---|---|
+| `compose.monitoring.yml` | Define los tres contenedores, sus puertos y volúmenes |
+| `prometheus/prometheus.yml` | Dice a Prometheus a quién preguntar y cada cuánto |
+| `process-exporter/config.yml` | Dice qué procesos medir: `gnb`, `srsue` y las funciones de red de Open5GS |
+| `verificar_fase2.sh` | Script que comprueba, con un resultado claro, que todo funciona |
+
+```mermaid
+flowchart LR
+    NE[node_exporter<br/>CPU, RAM, disco, red del host] --> P[Prometheus<br/>retención 24 h]
+    PE[process-exporter<br/>gnb, srsue, open5gs-*] --> P
+    P --> API[Backend NEMOTEL<br/>Fase 4]
+```
+
+**Decisiones de configuración**
+
+| Decisión | Motivo |
+|---|---|
+| Retención de **24 h** (`--storage.tsdb.retention.time=24h`) | Es la que indica el pie de la pantalla de Salud |
+| Consulta cada **5 s** (tiempo máximo de respuesta 4 s) | Más estable que 1 s para tendencias e histórico; las cifras en vivo a 1 s llegarán del gNB en las Fases 4 y 5 |
+| Prometheus en el puerto **9091** del equipo | Evita choques con otros servicios que usen el 9090 |
+| Todos los puertos publicados solo en `127.0.0.1` | No quedan expuestos a la red |
+| `node_exporter` con `network_mode: host` | Así las métricas de red son las del equipo y no las de un contenedor; Prometheus lo alcanza por `host.docker.internal` |
+| `process-exporter` con `pid: host` y `SYS_PTRACE` | Ve los procesos del equipo, incluidos los del contenedor del core, y puede leer la E/S del gNB, que corre como root |
+| Versiones de imagen fijadas | Resultados reproducibles; ver el aviso más abajo |
+
+> [!warning] Sin verificar contra los contenedores reales
+> Las etiquetas de imagen (`prom/prometheus:v2.55.1`, `prom/node-exporter:v1.8.2`, `ncabatoff/process-exporter:0.8.4`) y los nombres de proceso del core de Open5GS se han fijado de memoria y no se han descargado ni ejecutado todavía. Si una imagen no se descarga o un proceso no aparece, se corrige el fichero correspondiente.
+
+**Consultas previstas para la pantalla** (provisionales, se confirmarán en la Fase 4 con datos reales):
+
+| Dato de la pantalla | Consulta (PromQL) |
+|---|---|
+| CPU del gNB (% de un núcleo) | `100 * sum(rate(namedprocess_namegroup_cpu_seconds_total{groupname="gnb"}[30s]))` |
+| RAM residente del gNB (bytes) | `namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"}` |
+| RAM del gNB (% del equipo) | `100 * namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"} / node_memory_MemTotal_bytes` |
+| Hilos del proceso | `namedprocess_namegroup_num_threads{groupname="gnb"}` |
+| Uptime del proceso (s) | `time() - namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"}` |
+| Reinicios en 24 h | `changes(namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"}[24h])` |
+| Escritura a disco (logs, PCAP) | `rate(namedprocess_namegroup_write_bytes_total{groupname="gnb"}[30s])` |
+| CPU del equipo (%) | `100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[30s])))` |
+| RAM del equipo (%) | `100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)` |
+| Disco usado (%) | `100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})` |
+
+**El script `verificar_fase2.sh`** comprueba cinco cosas y termina con código 0 (todo bien) o 1 (algún fallo):
+
+1. Prometheus responde.
+2. Los tres orígenes (`prometheus`, `node`, `processes`) están activos (`up = 1`).
+3. La retención es de 24 h.
+4. `node_exporter` mide el equipo (muestra la RAM total).
+5. Se ven los procesos del laboratorio (`gnb`, `srsue`, `open5gs-amfd`, `open5gs-smfd`, `open5gs-upfd`). Si alguno no se ve, da un **aviso** y no un fallo, porque puede que el laboratorio no esté arrancado.
+
+**Cómo se arranca y se comprueba** (con el laboratorio en marcha):
+
+```bash
+docker compose -f deploy/compose.monitoring.yml up -d
+```
+
+```bash
+./deploy/verificar_fase2.sh
+```
+
+### 4.18 Qué se ha probado de la Fase 2 y qué no
+
+| Comprobación | Resultado |
+|---|---|
+| Sintaxis del script (`bash -n`) | Correcta |
+| Validación del fichero de Compose (`docker compose config`) | Correcta |
+| Lectura de los tres ficheros YAML | Correcta |
+| Script contra un Prometheus que no responde | `[FALLO]` claro y código de salida 1 |
+| Script contra un Prometheus **simulado** en buen estado | Todo `[OK]`, tres `[AVISO]` por procesos que el simulador no ofrece, código 0 |
+| Script contra un Prometheus **simulado** en mal estado | Tres `[FALLO]` (job caído, retención incorrecta, sin procesos), código 1 |
+| Arranque de los contenedores reales y medida de los procesos del laboratorio | **Pendiente** |
+
+> [!note] Alcance de la prueba
+> El simulador solo comprueba que el script interpreta bien las respuestas de la API de Prometheus. No demuestra que los exporters vean vuestros procesos.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -358,8 +444,8 @@ sequenceDiagram
 ## 6. Estado de git
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe` y `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo`.
-- Sin commit todavía (Fase 1.4): las rutas nuevas en `router.py`, `test_salud_rutas.py` y los cambios de este informe.
+- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe` `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
+- Sin commit todavía (Fase 2): la carpeta `deploy/`, las líneas nuevas del `README.md` y los cambios de este informe.
 - Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
 
 ## 7. Qué datos pide la pantalla de Salud
@@ -396,7 +482,7 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 |---|---|---|
 | 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
 | 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**hecha y probada**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
-| 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
+| 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` (**en curso: configuración creada, pendiente de arrancar**) | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
 | 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
 | 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
 | 5 | WebSocket de salida, marca de obsolescencia y "Forzar sincronización" | El frontend se actualiza cada segundo y se puede pausar |
@@ -439,10 +525,20 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 > [!tip] Mejora posible
 > Guardar una copia de `/openapi.json` y comparar en una prueba, para detectar cambios accidentales del contrato antes de que rompan el frontend.
 
+### 8.4 Desglose de la Fase 2
+
+- [x] **2.1** Fichero de Docker Compose con Prometheus, `node_exporter` y `process-exporter`.
+- [x] **2.2** Configuración de Prometheus (cada 5 s, retención de 24 h).
+- [x] **2.3** Configuración de `process-exporter` con `gnb`, `srsue` y las funciones de red de Open5GS.
+- [x] **2.4** Script de verificación, probado con un Prometheus simulado.
+- [ ] **2.5** Comprobar los nombres reales de proceso en el equipo del laboratorio.
+- [ ] **2.6** Arrancar la pila con el laboratorio en marcha y ejecutar el script.
+- [ ] **2.7** Probar a mano las consultas de la tabla de la sección 4.17 en `http://127.0.0.1:9091`.
+
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. Lo siguiente es la Fase 2.
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4).
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -529,7 +625,12 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
 - [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
 - [x] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas): commit `ff22126`.
-- [ ] Hacer commit de la Fase 1.4 (rutas y pruebas).
+- [x] Hacer commit de la Fase 1.4 (rutas y pruebas): commit `5638e82`.
+- [ ] Hacer commit de la Fase 2 (carpeta `deploy/`).
+- [ ] Comprobar los nombres reales de proceso con `ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"` y corregir `process-exporter/config.yml` si hace falta.
+- [ ] Arrancar la pila de monitorización y ejecutar `./deploy/verificar_fase2.sh` con el laboratorio en marcha. Si una imagen no se descarga, revisar las etiquetas de versión.
+- [ ] Definir el denominador de «RAM residente (%)»: porcentaje de la RAM del equipo o del límite del proceso (el diseño habla de «% del heap asignado»).
+- [ ] Decidir si Open5GS expone métricas propias (`/metrics`, puerto 9090 dentro del contenedor del core) y, si es así, añadirlas como cuarto origen de Prometheus.
 - [x] Valores de ejemplo de la Fase 1.3 decididos: RAM del gNB al 87 % (aviso coherente con los límites 80/90).
 - [ ] Fijar en la Fase 3 si la regla de umbrales usa `>=` o `>` (hoy el mock y su prueba asumen `>=`).
 - [ ] Revisar cuando haya datos reales: el mock tiene 3 UEs, 2 avisos y una sonda RRU sin datos; el laboratorio real tiene 1 UE y no tiene RRU, GPS/1PPS ni SFP+ (marcarlas como «No aplica»).
@@ -622,4 +723,13 @@ Se hizo el commit `ff22126` con los modelos y los datos de ejemplo.
 > [!success] Fase 1 completada
 > La API de Salud ya devuelve el JSON completo de la pantalla con datos de ejemplo. El frontend puede empezar a construirse contra estas rutas sin esperar al laboratorio.
 
-**Siguiente paso:** Fase 2, Prometheus con retención de 24 h, `node_exporter` y `process-exporter`.
+Se hizo el commit `5638e82` con las rutas y sus pruebas.
+
+### 2026-12-02 · Fase 2: monitorización (configuración creada)
+
+- Creada la carpeta `deploy/` con el Compose, la configuración de Prometheus, la de `process-exporter` y el script de verificación (secciones 4.17 y 4.18).
+- **Validado sin descargar imágenes:** sintaxis del script, `docker compose config` y lectura de los tres YAML, todo correcto.
+- **Script probado con un Prometheus simulado:** en buen estado termina con todo `[OK]` y tres `[AVISO]` (código 0); en mal estado da tres `[FALLO]` (código 1); sin Prometheus da un `[FALLO]` claro (código 1).
+- **Pendiente:** arrancar los contenedores reales, comprobar los nombres de proceso del laboratorio y probar las consultas con datos reales.
+
+**Siguiente paso:** puntos 2.5 a 2.7 del desglose de la Fase 2 (sección 8.4), que requieren el laboratorio en marcha.

@@ -1,0 +1,30 @@
+# Qué procesos mide process-exporter (Fase 2).
+# Se identifican por el nombre del ejecutable (`comm`, máximo 15 caracteres).
+# El primer grupo que coincide es el que cuenta.
+#
+# Para ver cómo se llaman realmente en vuestro equipo, con el laboratorio en marcha:
+#   ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"
+# y ajustad las listas de abajo si algún nombre es distinto.
+
+process_names:
+  - name: "gnb"
+    comm: [gnb]
+
+  - name: "srsue"
+    comm: [srsue]
+
+  # Funciones de red de Open5GS (corren dentro del contenedor del core, pero
+  # se ven desde el equipo gracias a pid: host). Cada una forma su propio grupo.
+  - name: "{{.Comm}}"
+    comm:
+      - open5gs-nrfd
+      - open5gs-scpd
+      - open5gs-amfd
+      - open5gs-smfd
+      - open5gs-upfd
+      - open5gs-ausfd
+      - open5gs-udmd
+      - open5gs-udrd
+      - open5gs-pcfd
+      - open5gs-nssfd
+      - open5gs-bsfd

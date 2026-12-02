@@ -1,0 +1,61 @@
+# Pila de monitorización de NEMOTEL (Fase 2): Prometheus + node_exporter + process-exporter.
+#
+#   Arrancar:  docker compose -f deploy/compose.monitoring.yml up -d
+#   Parar:     docker compose -f deploy/compose.monitoring.yml down
+#   Comprobar: ./deploy/verificar_fase2.sh
+#
+# Puertos (solo accesibles desde este equipo):
+#   Prometheus        http://127.0.0.1:9091
+#   process-exporter  http://127.0.0.1:9256/metrics
+#   node_exporter     http://127.0.0.1:9100/metrics   (red del host, ver nota)
+
+name: nemotel-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h   # retención de telemetría: 24 horas
+    ports:
+      - "127.0.0.1:9091:9090"               # 9091 en el host para no chocar con otros servicios
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # permite llegar a node_exporter, que usa la red del host
+
+  # Métricas del host (CPU, RAM, disco, red). Usa la red del host para que las métricas
+  # de red sean las del equipo y no las de un contenedor.
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+    volumes:
+      - /:/host:ro,rslave
+
+  # Métricas por proceso (gnb, srsue y las funciones de red de Open5GS).
+  # pid: host permite ver los procesos del equipo, incluidos los del contenedor del core.
+  # SYS_PTRACE permite leer E/S y descriptores de procesos de otros usuarios (el gNB corre como root).
+  process-exporter:
+    image: ncabatoff/process-exporter:0.8.4
+    restart: unless-stopped
+    pid: host
+    cap_add:
+      - SYS_PTRACE
+    command:
+      - --procfs=/host/proc
+      - --config.path=/config/config.yml
+    ports:
+      - "127.0.0.1:9256:9256"
+    volumes:
+      - /proc:/host/proc:ro
+      - ./process-exporter/config.yml:/config/config.yml:ro
+
+volumes:
+  prometheus-data:

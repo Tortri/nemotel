@@ -9,7 +9,7 @@ actualizado: 2026-12-02
 # NEMOTEL · Informe del backend de Salud (Fases 0 y 1)
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado) y el inicio de la Fase 1, el contrato de datos: qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado) y la Fase 1 (contrato de datos, datos de ejemplo y rutas): qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
 
 ## 1. Contexto y objetivo
 
@@ -70,7 +70,8 @@ nemotel/
 │     ├─ test_salud_meta.py
 │     ├─ test_salud_schemas.py
 │     ├─ test_salud_bloques.py
-│     └─ test_salud_mock.py
+│     ├─ test_salud_mock.py
+│     └─ test_salud_rutas.py
 ├─ frontend/                     ← vacío (README)
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
@@ -219,6 +220,28 @@ Se añaden a `schemas.py` los modelos que corresponden a cada zona de la pantall
 | `Comprobacion` y `TablaComprobaciones` | Tabla de comprobaciones de salud | Filas (un `Indicador` con `detail`), número de sondas y nota |
 | `UEConectado` y `TablaUEs` | Tabla de UEs | RNTI, IMSI opcional, SNR, BLER, MCS, bajada y subida, estado y motivo; totales de tráfico |
 
+**Cómo se anidan los modelos** (de fuera hacia dentro):
+
+```
+Overview                                   ← respuesta de /overview
+├─ ts
+├─ global_status: ResumenGlobal            (state, headline, detail, evaluated, total, counts)
+└─ cards: [Tarjeta × 4]
+   ├─ id, title, subtitle, state
+   ├─ indicators: [Indicador]              ← Indicador = Metrica + id + label
+   └─ trend: Serie
+      └─ points: [Punto(ts, value)]
+
+Proceso                                    ← respuesta de /process/{nombre}
+└─ indicators: [Indicador]
+
+TablaComprobaciones                        ← respuesta de /comprobaciones
+└─ rows: [Comprobacion]                    ← Comprobacion = Indicador + detail
+
+TablaUEs                                   ← respuesta de /ues
+└─ ues: [UEConectado]
+```
+
 > [!note] Decisiones de diseño
 > - `Tarjeta.id` solo admite `gnb`, `core`, `ues` y `host` (tipo `Literal`): un identificador desconocido se rechaza.
 > - El campo del aviso global se llama `global_status` porque `global` es una palabra reservada de Python.
@@ -282,6 +305,38 @@ Todas aceptan `ahora` para fijar la fecha en las pruebas. Todos los valores llev
 > [!tip] Por qué esta prueba de la regla de umbrales
 > Evita que se repita el problema de la captura: un dato de ejemplo que contradice sus propios umbrales. Si alguien cambia el mock y deja un estado incoherente, la prueba falla.
 
+### 4.15 `backend/app/modules/salud/router.py` · las rutas de Salud (Fase 1.4)
+
+Se amplía el router del módulo Salud con las rutas que sirven los datos de ejemplo. El prefijo `/api/salud` lo añade `main.py`.
+
+| Ruta | Función | Modelo de respuesta | Comportamiento |
+|---|---|---|---|
+| `GET /api/salud/meta` | `meta()` | `Meta` | Ya existía: nodo, PLMN, gNB e intervalo |
+| `GET /api/salud/overview` | `overview()` | `Overview` | Aviso global y las cuatro tarjetas |
+| `GET /api/salud/process/{nombre}` | `process(nombre)` | `Proceso` | Inspección de un proceso; si no existe, responde `404` con `{"detail": "Proceso '<nombre>' no encontrado"}` |
+| `GET /api/salud/ues` | `ues()` | `TablaUEs` | Tabla de UEs con totales |
+| `GET /api/salud/comprobaciones` | `comprobaciones()` | `TablaComprobaciones` | Las 6 sondas de salud |
+
+Conceptos que aparecen en el código:
+
+- **`response_model`:** le dice a FastAPI qué forma debe tener la respuesta. FastAPI la valida y la documenta en `/docs`.
+- **`from .collectors import mock as fuente`:** el router no sabe de dónde vienen los datos, solo habla con `fuente`. En la Fase 4 se cambiará esta línea por los recolectores reales, sin tocar las rutas.
+- **`KeyError` convertido en `404`:** `fuente.proceso()` lanza `KeyError` si el nombre no existe, y el router lo traduce a un error HTTP con un mensaje claro.
+- Se añadió `/comprobaciones`, que no estaba en la lista inicial de rutas, porque la tabla de sondas es un bloque propio de la pantalla.
+
+### 4.16 `backend/tests/test_salud_rutas.py` · pruebas de las rutas (Fase 1.5)
+
+| Prueba | Qué comprueba |
+|---|---|
+| `test_overview_devuelve_el_aviso_global_y_las_cuatro_tarjetas` | Tarjetas en orden, estado global `warning`, recuento 11/2/1 y titular |
+| `test_overview_incluye_indicadores_con_estado_y_umbrales` | La RAM del gNB: 87, `warning`, umbrales 80/90 y `source` `mock` |
+| `test_process_gnb_devuelve_la_inspeccion` | PID, hilos y política de planificación |
+| `test_process_desconocido_responde_404_con_mensaje` | `404` y el mensaje exacto |
+| `test_ues_devuelve_la_tabla_con_totales` | 3 UEs y totales 47,2 / 7,1 Mb/s |
+| `test_comprobaciones_devuelve_seis_sondas_con_una_sin_datos` | 6 sondas y una en `nodata` |
+| `test_las_cifras_cuadran_entre_rutas` | El bitrate de la tarjeta de UEs coincide con el total de `/ues` |
+| `test_las_rutas_aparecen_en_la_documentacion_automatica` | Las cinco rutas figuran en `/openapi.json` |
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -303,8 +358,8 @@ sequenceDiagram
 ## 6. Estado de git
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md` y `026c529 Añade contrato de datos de Salud y actualiza el informe`.
-- Sin commit todavía (Fases 1.2 y 1.3): la ampliación de `schemas.py`, `test_salud_bloques.py`, `collectors/mock.py`, `test_salud_mock.py` y los cambios de este informe.
+- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe` y `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo`.
+- Sin commit todavía (Fase 1.4): las rutas nuevas en `router.py`, `test_salud_rutas.py` y los cambios de este informe.
 - Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
 
 ## 7. Qué datos pide la pantalla de Salud
@@ -340,7 +395,7 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 | Fase | Qué se hace | Cómo se comprueba |
 |---|---|---|
 | 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
-| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**en curso: pasos 1.1 a 1.3 hechos**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
+| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**hecha y probada**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
 | 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
 | 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
 | 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
@@ -365,9 +420,10 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 ### 8.2 Rutas previstas
 
 - `GET /api/salud/meta`: nodo, PLMN, lista de gNB e intervalo de telemetría (**ya existe**).
-- `GET /api/salud/overview`: aviso global y las cuatro tarjetas.
-- `GET /api/salud/process/{nombre}`: inspección de un proceso.
-- `GET /api/salud/ues`: tabla de UEs.
+- `GET /api/salud/overview`: aviso global y las cuatro tarjetas (**ya existe, con datos de ejemplo**).
+- `GET /api/salud/process/{nombre}`: inspección de un proceso (**ya existe, con datos de ejemplo**).
+- `GET /api/salud/ues`: tabla de UEs (**ya existe, con datos de ejemplo**).
+- `GET /api/salud/comprobaciones`: tabla de las sondas de salud (**ya existe, con datos de ejemplo**).
 - `GET /api/salud/series`: histórico para sparklines y ventanas de 15 min, 1 h y 24 h.
 - `WS /api/salud/stream`: empuja el estado cada segundo.
 - `POST /api/salud/sync`: el botón "Forzar sincronización".
@@ -377,13 +433,16 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - [x] **1.1** Estados y modelo de una métrica (`Estado`, `Umbrales`, `Metrica`).
 - [x] **1.2** Modelos de cada bloque de la pantalla: tarjetas (gNB, Core, UEs, Host), inspección de proceso, tabla de comprobaciones y tabla de UEs.
 - [x] **1.3** Fuente de datos de ejemplo (`mock`) con los números de la captura.
-- [ ] **1.4** Rutas `overview`, `process` y `ues`.
-- [ ] **1.5** Pruebas que fijan el contrato de cada ruta.
+- [x] **1.4** Rutas `overview`, `process`, `ues` y `comprobaciones`.
+- [x] **1.5** Pruebas que fijan el contrato de cada ruta (`test_salud_rutas.py`).
+
+> [!tip] Mejora posible
+> Guardar una copia de `/openapi.json` y comparar en una prueba, para detectar cambios accidentales del contrato antes de que rompan el frontend.
 
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 está en curso: ya están los pasos 1.1, 1.2 y 1.3 de la Fase 1.
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. Lo siguiente es la Fase 2.
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -469,7 +528,8 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [ ] Definir los umbrales concretos tras observar el sistema sano con carga.
 - [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
 - [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
-- [ ] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas).
+- [x] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas): commit `ff22126`.
+- [ ] Hacer commit de la Fase 1.4 (rutas y pruebas).
 - [x] Valores de ejemplo de la Fase 1.3 decididos: RAM del gNB al 87 % (aviso coherente con los límites 80/90).
 - [ ] Fijar en la Fase 3 si la regla de umbrales usa `>=` o `>` (hoy el mock y su prueba asumen `>=`).
 - [ ] Revisar cuando haya datos reales: el mock tiene 3 UEs, 2 avisos y una sonda RRU sin datos; el laboratorio real tiene 1 UE y no tiene RRU, GPS/1PPS ni SFP+ (marcarlas como «No aplica»).
@@ -550,4 +610,16 @@ Se hizo el commit `026c529` con el contrato y el informe.
 >
 > Los datos de ejemplo son coherentes; la captura no debe tomarse como fuente de números.
 
-**Siguiente paso:** 1.4, las rutas `overview`, `process` y `ues`, que servirán estos datos.
+Se hizo el commit `ff22126` con los modelos y los datos de ejemplo.
+
+### 2026-12-02 · Fase 1.4 y 1.5: rutas y pruebas
+
+- Añadidas al router las rutas `overview`, `process/{nombre}`, `ues` y `comprobaciones` (sección 4.15).
+- Creado `test_salud_rutas.py` con 8 pruebas (sección 4.16).
+- **Resultado de las pruebas:** `40 passed` (32 anteriores y 8 nuevas), con el aviso de `httpx` ya descrito.
+- **Comprobación con un servidor real** (puerto temporal, ya parado): `/api/salud/ues` devolvió la tabla con banda `n3` y `SISO`; `/api/salud/process/no-existe` devolvió `HTTP/1.1 404 Not Found` con `{"detail":"Proceso 'no-existe' no encontrado"}`; `/api/salud/overview` devolvió estado global `warning`, titular «RAM del gNB al 87 %», recuento 11/2/1 y tarjetas `gnb` en `warning` y `core`, `ues` y `host` en `ok`.
+
+> [!success] Fase 1 completada
+> La API de Salud ya devuelve el JSON completo de la pantalla con datos de ejemplo. El frontend puede empezar a construirse contra estas rutas sin esperar al laboratorio.
+
+**Siguiente paso:** Fase 2, Prometheus con retención de 24 h, `node_exporter` y `process-exporter`.

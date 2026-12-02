@@ -122,7 +122,8 @@ def proceso(nombre: str, ahora: datetime | None = None) -> Proceso:
     )
 
 
-def overview(ahora: datetime | None = None) -> Overview:
+def overview(ahora: datetime | None = None, ventana: str = "15m") -> Overview:
+    # `ventana` se acepta por compatibilidad con la fuente real; los datos de ejemplo no cambian con ella
     t = _ahora(ahora)
     tabla = ues(t)
     bler_medio = round(sum(u.bler_pct for u in tabla.ues) / len(tabla.ues), 2)

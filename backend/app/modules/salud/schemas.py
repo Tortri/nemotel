@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...core.estado import Estado  # los seis estados son comunes a todos los módulos
 
@@ -104,8 +104,8 @@ class UEConectado(BaseModel):
     ue_id: int
     rnti: str
     imsi: str | None = None
-    snr_db: float
-    bler_pct: float
+    snr_db: float | None  # None si el gNB no tiene medida (UE en reposo)
+    bler_pct: float | None  # None si aún no ha habido transmisiones
     mcs: int
     dl_mbps: float
     ul_mbps: float
@@ -121,3 +121,31 @@ class TablaUEs(BaseModel):
     ues: list[UEConectado]
     total_dl_mbps: float
     total_ul_mbps: float
+
+
+class Meta(BaseModel):
+    """Respuesta de GET /api/salud/meta."""
+
+    lab_name: str
+    node_name: str
+    plmn: str
+    gnbs: list[str]
+    telemetry_interval_ms: int
+    version: str
+
+
+class Snapshot(BaseModel):
+    """Respuesta de GET /api/salud/snapshot: todo lo que pinta la pantalla, en una sola petición.
+
+    Solo `overview` es imprescindible. Si otro bloque falla, llega a None y su motivo en `errors`,
+    para que la interfaz pueda mostrar el resto.
+    """
+
+    ts: datetime
+    source: str  # «mock» o «real»
+    meta: Meta | None = None
+    overview: Overview
+    ues: TablaUEs | None = None
+    comprobaciones: TablaComprobaciones | None = None
+    proceso: Proceso | None = None
+    errors: dict[str, str] = Field(default_factory=dict)

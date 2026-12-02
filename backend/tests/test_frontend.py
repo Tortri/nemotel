@@ -109,3 +109,30 @@ def test_la_interfaz_no_inserta_html_con_datos():
         if HTML_PELIGROSO.search(f.read_text(encoding="utf-8"))
     }
     assert usan <= permitidos, usan - permitidos
+
+
+# --- Fase 5: snapshot, ventanas y sincronización ---
+
+def test_salud_pide_un_unico_snapshot_con_la_ventana_elegida():
+    index = codigo(JS_DIR / "modules" / "salud" / "index.js")
+    assert "saludApi.snapshot(" in index and "store.get().window" in index
+    assert "saludApi.overview()" not in index  # ya no se piden los bloques por separado
+
+
+def test_la_api_del_frontend_tiene_snapshot_y_sync_por_post():
+    api = codigo(JS_DIR / "core" / "api.js")
+    assert "/api/salud/snapshot?ventana=" in api
+    assert 'postJSON("/api/salud/sync")' in api and 'method: "POST"' in api
+
+
+def test_las_ventanas_de_la_cabecera_estan_activas_y_coinciden_con_el_backend():
+    header = codigo(JS_DIR / "shell" / "header.js")
+    ids = set(re.findall(r'\{ id: "([^"]+)", label', header))
+    assert ids == {"live", "15m", "1h", "24h"}
+    assert "disabled" not in header.split("windowButtons")[1].split("root.append")[0]
+
+
+def test_la_tabla_de_ues_no_pinta_cero_cuando_no_hay_medida():
+    ues = codigo(JS_DIR / "modules" / "salud" / "ues.js")
+    assert 'typeof value === "number"' in ues
+    assert "num1(ue.snr_db)" in ues and "conUnidad(ue.bler_pct" in ues

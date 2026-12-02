@@ -24,23 +24,22 @@ import { renderUes } from "./ues.js";
 const settled = (result) => (result.status === "fulfilled" ? result.value : null);
 const reason = (result) => (result.status === "rejected" ? result.reason?.message ?? "Error desconocido" : null);
 
-/** Pide todo lo que necesita la pantalla. Solo el overview es imprescindible. */
-async function load() {
-  const [meta, overview, ues, checks, proceso] = await Promise.allSettled([
-    saludApi.meta(),
-    saludApi.overview(),
-    saludApi.ues(),
-    saludApi.comprobaciones(),
-    saludApi.proceso(CONFIG.processName),
-  ]);
-  if (overview.status === "rejected") throw overview.reason;
+/**
+ * Pide todo lo que necesita la pantalla en una sola petición (snapshot): así todos los bloques
+ * salen de la misma lectura. Solo el overview es imprescindible; si otro bloque falla, el backend
+ * lo indica en `errors` y la pantalla lo muestra sin tumbar el resto.
+ */
+async function load(ventana) {
+  const snap = await saludApi.snapshot(ventana);
+  if (!snap.overview) throw new Error(snap.errors?.overview ?? "La API no devolvió el resumen");
+  const errors = snap.errors ?? {};
   return {
-    meta: settled(meta),
-    overview: overview.value,
-    ues: settled(ues),
-    checks: settled(checks),
-    proceso: settled(proceso),
-    errors: { ues: reason(ues), checks: reason(checks), proceso: reason(proceso) },
+    meta: snap.meta,
+    overview: snap.overview,
+    ues: snap.ues,
+    checks: snap.comprobaciones,
+    proceso: snap.proceso,
+    errors: { ues: errors.ues ?? null, checks: errors.comprobaciones ?? null, proceso: errors.proceso ?? null },
   };
 }
 
@@ -71,14 +70,19 @@ export default {
     const checksEl = h("section", { class: "panel", "aria-labelledby": "chk-titulo" });
     const uesEl = h("section", { class: "panel", "aria-labelledby": "ues-titulo" });
 
-    const stream = new Stream(load, { intervalMs: 1000 });
+    const stream = new Stream(() => load(store.get().window), { intervalMs: 1000 });
     const footer = createFooter({
       getNextAt: () => stream.nextAt,
       isPaused: () => store.get().paused,
       getHost: () => store.get().meta?.node_name,
-      onForce: () => {
-        stream.refreshNow();
-        toast("Sincronización solicitada");
+      onForce: async () => {
+        try {
+          await saludApi.sync(); // el backend descarta lo guardado y vuelve a leer las fuentes
+          stream.refreshNow();
+          toast("Sincronizado con las fuentes");
+        } catch (error) {
+          toast(`No se pudo sincronizar: ${error.message}`);
+        }
       },
     });
     cleanups.push(footer.destroy);
@@ -179,6 +183,7 @@ export default {
     cleanups.push(
       store.subscribe((state, changed) => {
         if ("paused" in changed) stream.setPaused(state.paused);
+        if ("window" in changed) stream.refreshNow(); // otra ventana de tiempo: se pide de nuevo
       }),
     );
     stream.setPaused(store.get().paused);

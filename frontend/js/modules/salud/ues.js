@@ -11,6 +11,10 @@ import { stateMessage } from "../../shared/state-message.js";
 
 const SNR_MAX_DB = 40; // la barra de SNR llega a 40 dB
 
+/** Un valor sin medida (null) se muestra como «—», nunca como 0,0: sin dato no es cero. */
+const num1 = (value) => (typeof value === "number" ? fmt1(value) : "—");
+const conUnidad = (value, unit) => (typeof value === "number" ? withUnit(fmt1(value), unit) : "—");
+
 /** El estado siempre lleva su palabra: «Aviso · SNR bajo», nunca solo el motivo. */
 const stateLabel = (ue) =>
   ue.reason ? `${STATES[known(ue.state)].label} · ${ue.reason}` : undefined;
@@ -133,11 +137,11 @@ function tableRow(ue) {
       h(
         "div",
         { class: "snr" },
-        h("span", { class: "mono num" }, fmt1(ue.snr_db)),
-        bar({ value: ue.snr_db, max: SNR_MAX_DB, state: ue.state, label: `SNR de ${ueName(ue)}: ${fmt1(ue.snr_db)} dB` }),
+        h("span", { class: "mono num" }, num1(ue.snr_db)),
+        bar({ value: ue.snr_db, max: SNR_MAX_DB, state: ue.state, label: `SNR de ${ueName(ue)}: ${typeof ue.snr_db === "number" ? `${fmt1(ue.snr_db)} dB` : "sin medida"}` }),
       ),
     ),
-    h("td", { class: "mono num num-col" }, withUnit(fmt1(ue.bler_pct), "%")),
+    h("td", { class: "mono num num-col" }, conUnidad(ue.bler_pct, "%")),
     h("td", { class: "mono num num-col" }, String(ue.mcs)),
     h(
       "td",

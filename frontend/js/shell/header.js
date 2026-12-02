@@ -27,7 +27,6 @@ const WINDOWS = [
   { id: "15m", label: "15 min" },
   { id: "1h", label: "1 h" },
   { id: "24h", label: "24 h" },
-  { id: "custom", label: "Personalizado…" },
 ];
 
 export function mountHeader(root) {
@@ -77,12 +76,7 @@ export function mountHeader(root) {
   const windowButtons = WINDOWS.map((w) =>
     h(
       "button",
-      {
-        type: "button",
-        "aria-pressed": String(w.id === "live"),
-        disabled: w.id !== "live",
-        title: w.id === "live" ? null : "Disponible cuando el backend ofrezca histórico (Fase 4)",
-      },
+      { type: "button", "aria-pressed": String(w.id === store.get().window), onClick: () => store.set({ window: w.id }) },
       w.label,
     ),
   );
@@ -169,6 +163,8 @@ export function mountHeader(root) {
       if (link.dataset.id === state.activeModule) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+
+    windowButtons.forEach((button, i) => button.setAttribute("aria-pressed", String(WINDOWS[i].id === state.window)));
 
     const dark = state.theme === "dark";
     themeButton.replaceChildren(icon(dark ? "sun" : "moon", { size: 18 }));

@@ -12,12 +12,13 @@ export class ApiError extends Error {
   }
 }
 
-/** GET que devuelve JSON. Lanza ApiError con un mensaje comprensible si algo falla. */
-export async function getJSON(path, { timeoutMs = CONFIG.requestTimeoutMs } = {}) {
+/** Petición que devuelve JSON. Lanza ApiError con un mensaje comprensible si algo falla. */
+async function requestJSON(path, { method = "GET", timeoutMs = CONFIG.requestTimeoutMs } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(CONFIG.apiBase + path, {
+      method,
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });
@@ -45,9 +46,21 @@ export async function getJSON(path, { timeoutMs = CONFIG.requestTimeoutMs } = {}
   }
 }
 
+/** GET que devuelve JSON. */
+export function getJSON(path, opciones) {
+  return requestJSON(path, { ...opciones, method: "GET" });
+}
+
+/** POST sin cuerpo que devuelve JSON (acciones como "sincronizar"). */
+export function postJSON(path, opciones) {
+  return requestJSON(path, { ...opciones, method: "POST" });
+}
+
 /** Rutas del módulo Salud (backend: /api/salud/...). */
 export const saludApi = {
   meta: () => getJSON("/api/salud/meta"),
+  snapshot: (ventana = "15m") => getJSON(`/api/salud/snapshot?ventana=${encodeURIComponent(ventana)}`),
+  sync: () => postJSON("/api/salud/sync"),
   overview: () => getJSON("/api/salud/overview"),
   ues: () => getJSON("/api/salud/ues"),
   comprobaciones: () => getJSON("/api/salud/comprobaciones"),

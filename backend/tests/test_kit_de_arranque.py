@@ -78,3 +78,16 @@ def test_los_modulos_montados_son_los_que_no_empiezan_por_guion_bajo():
     rutas = TestClient(app).get("/openapi.json").json()["paths"]
     assert "/api/salud/meta" in rutas
     assert not any(r.startswith(("/api/_plantilla", "/api/plantilla")) for r in rutas)
+
+
+def test_los_scripts_de_arranque_existen_son_ejecutables_y_tienen_sintaxis_valida():
+    import os
+    import subprocess
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    for nombre in ("arrancar.sh", "parar.sh"):
+        fichero = scripts / nombre
+        assert os.access(fichero, os.X_OK), f"{nombre} no es ejecutable"
+        assert subprocess.run(["bash", "-n", str(fichero)]).returncode == 0
+    assert "--mock" in (scripts / "arrancar.sh").read_text(encoding="utf-8")

@@ -38,6 +38,17 @@ uvicorn app.main:app --reload
 - Comprobación de vida: <http://127.0.0.1:8000/api/health>
 - **Interfaz de NEMOTEL: <http://127.0.0.1:8000/>** (el mismo servidor sirve la API y la interfaz; no hace falta Node)
 
+### Arranque con un solo comando
+
+```bash
+scripts/arrancar.sh          # datos reales: levanta la pila de monitorización y la API
+scripts/arrancar.sh --mock   # datos de ejemplo: sin laboratorio ni Docker
+scripts/parar.sh             # para la pila de monitorización (no toca el laboratorio)
+```
+
+Fuente de datos: variable `NEMOTEL_SOURCE` (`mock` por defecto, `real` para el laboratorio). El backend corre
+en el equipo, no en un contenedor, porque lee `/proc` y habla con Docker. El core, el gNB y el UE se arrancan aparte.
+
 ## Probar
 
 ```bash

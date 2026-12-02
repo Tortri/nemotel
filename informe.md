@@ -56,9 +56,13 @@ nemotel/
 │  │  ├─ main.py                 ← punto de entrada
 │  │  ├─ core/
 │  │  │  ├─ __init__.py
-│  │  │  └─ config.py            ← ajustes por variables de entorno
+│  │  │  ├─ config.py            ← ajustes por variables de entorno
+│  │  │  └─ estado.py            ← los seis estados, comunes a todos los módulos
 │  │  └─ modules/
 │  │     ├─ __init__.py
+│  │     ├─ _plantilla/            ← punto de partida para módulos nuevos (no se monta)
+│  │     │  ├─ schemas.py, router.py, README.md
+│  │     │  └─ collectors/mock.py
 │  │     └─ salud/
 │  │        ├─ __init__.py
 │  │        ├─ router.py         ← rutas del módulo Salud
@@ -72,7 +76,9 @@ nemotel/
 │     ├─ test_salud_bloques.py
 │     ├─ test_salud_mock.py
 │     ├─ test_salud_rutas.py
-│     └─ test_frontend.py
+│     ├─ test_frontend.py
+│     ├─ test_plantilla.py
+│     └─ test_kit_de_arranque.py
 ├─ deploy/                       ← pila de monitorización (Fase 2)
 │  ├─ compose.monitoring.yml
 │  ├─ prometheus/prometheus.yml
@@ -85,16 +91,23 @@ nemotel/
 │  └─ js/
 │     ├─ main.js                 ← arranque y enrutado por módulos
 │     ├─ config.js
-│     ├─ core/                   ← api, stream, store, dom, iconos, formato, estados, tema
+│     ├─ core/                   ← api, stream, store, dom, iconos, formato, estados, tema, estilos
 │     ├─ shared/                 ← componentes comunes (barra, panel, controles…)
 │     ├─ shell/                  ← cabecera, barra lateral, atajos, avisos
 │     └─ modules/
 │        ├─ registry.js          ← lista de pestañas
+│        ├─ _plantilla/          ← punto de partida para módulos nuevos (no es una pestaña)
 │        ├─ salud/               ← pantalla de Salud (implementada)
 │        └─ logs/ seguridad-ue/ asistente/   ← vistas «en desarrollo»
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
 │  └─ logo/                      ← SVG y componentes React
+├─ docs/
+│  └─ MODULOS.md                 ← guía para desarrollar un módulo
+├─ .github/
+│  ├─ CODEOWNERS                 ← quién revisa cada zona
+│  ├─ pull_request_template.md   ← lista de comprobación de los pull requests
+│  └─ workflows/pruebas.yml      ← integración continua: ejecuta pytest
 ├─ README.md
 ├─ CONTRIBUTING.md
 └─ .gitignore
@@ -208,6 +221,7 @@ class Metrica(BaseModel):
 | `Metrica` | Unidad básica de la pantalla: valor, unidad, estado, umbrales, marca de tiempo y origen del dato |
 
 > [!note] Decisiones de diseño
+> - **Actualización:** `Estado` se movió a `backend/app/core/estado.py` (sección 4.25) y `schemas.py` lo importa de allí; el comportamiento es idéntico.
 > - Los seis estados salen del diseño: los cuatro de telemetría (correcto, aviso, grave, crítico) más `nodata` y `na`, que se distinguen a propósito.
 > - `serious` (grave) no sale de un umbral numérico: se asignará a mano en casos como una caída de enlace. Los umbrales solo producirán `warning` y `critical`.
 > - `value` admite número, texto (por ejemplo "Señal fijada (Lock)") o nada.
@@ -482,6 +496,7 @@ docker compose -f deploy/compose.monitoring.yml up -d
 | `js/core/format.js` | Números con coma decimal, unidades con espacio fino, «hace 2 s», fechas UTC |
 | `js/core/status.js` | Los seis estados del contrato y la insignia (icono + texto) |
 | `js/core/theme.js` | Tema claro/oscuro guardado en el navegador |
+| `js/core/styles.js` | Carga las hojas de estilo que declara un módulo (`styles`), sin duplicarlas (sección 4.25) |
 | `js/shared/` | Barra de progreso con marcas de umbral, cabecera de panel, mensajes de estado, selector de gNB y botón de pausa |
 | `js/shell/header.js` | Cabecera de tres filas: marca y aviso global, pestañas, filtros |
 | `js/shell/sidebar.js` | Logotipo, topología con el estado de cada entidad y datos del equipo |
@@ -554,6 +569,149 @@ flowchart TD
 > - Comportamiento con datos reales que cambian cada segundo (con los de ejemplo no hay repintado).
 > - No hay pruebas de JavaScript con un ejecutor, porque falta Node.
 
+### 4.25 Kit de arranque para que los compañeros desarrollen los módulos
+
+> [!abstract] Para qué sirve
+> Salud ya está construida y sirve de modelo. El kit deja listo todo lo necesario para que cada compañero desarrolle su pestaña (Logs, Seguridad UE, Asistente) en su propia rama, sin pisarse y sin tener que adivinar cómo se hace: plantillas que funcionan, una guía paso a paso, revisores automáticos, pruebas automáticas en GitHub y una lista de comprobación para cada pull request.
+
+#### Qué contiene
+
+| Pieza | Ruta | Para qué sirve |
+|---|---|---|
+| Plantilla de módulo del backend | `backend/app/modules/_plantilla/` | Un módulo mínimo que funciona (contrato, datos de ejemplo y rutas), listo para copiar |
+| Pruebas de esa plantilla | `backend/tests/test_plantilla.py` | Mantienen la plantilla válida y sirven de modelo para las pruebas de cada módulo |
+| Plantilla de módulo del frontend | `frontend/js/modules/_plantilla/index.js` | Una pantalla mínima que pide `/api/<id>/listado` y la dibuja con los componentes comunes |
+| Estados comunes | `backend/app/core/estado.py` | Los seis estados, importables por cualquier módulo |
+| Estilos por módulo | `frontend/js/core/styles.js` | Cada módulo declara sus hojas de estilo sin editar `index.html` |
+| Guía del equipo | `docs/MODULOS.md` | El paso a paso completo: 13 secciones |
+| Revisores por zona | `.github/CODEOWNERS` | GitHub pide la revisión de quien mantiene la base cuando se tocan zonas compartidas |
+| Integración continua | `.github/workflows/pruebas.yml` | Ejecuta `pytest` en GitHub con cada subida a `main` y cada pull request |
+| Lista de comprobación | `.github/pull_request_template.md` | Aparece sola al abrir un pull request |
+| Dependencias por módulo | marcador al final de `backend/requirements.txt` | Cada módulo añade las suyas en un sitio acordado |
+| Comprobaciones del kit | `backend/tests/test_kit_de_arranque.py` | Vigilan que lo que prometen la guía, CODEOWNERS y el flujo exista de verdad |
+
+#### El camino de un compañero
+
+```mermaid
+flowchart LR
+    A["Clonar y ejecutar pytest"] --> B["Crear la rama feat/id"]
+    B --> C["Copiar _plantilla<br/>(backend y frontend)"]
+    C --> D["Contrato, datos de ejemplo,<br/>rutas y pruebas"]
+    D --> E["Pantalla sobre<br/>los datos de ejemplo"]
+    E --> F["Pull request a main"]
+    F --> G["GitHub ejecuta pytest<br/>y pide revisión"]
+    G --> H["Fusión en main"]
+```
+
+#### Las dos plantillas
+
+**Backend (`_plantilla/`).** Contiene `schemas.py` (el contrato: `Elemento` y `Listado`), `collectors/mock.py` (tres elementos de ejemplo con estados distintos y una función `elemento()` que lanza `KeyError` si no existe), `router.py` (dos rutas, `/listado` y `/elementos/{id}` con 404 y mensaje claro) y un `README.md` con los pasos y las reglas.
+
+Su carpeta empieza por `_`, y `main.py` ignora las carpetas que empiezan así, por eso no se monta como módulo real. Para usarla basta con copiarla con el nombre del módulo:
+
+```bash
+cp -r backend/app/modules/_plantilla backend/app/modules/logs
+```
+
+**Frontend (`_plantilla/index.js`).** Exporta `mount` y `unmount` como exige el contrato de módulos, crea un `Stream` que pide `/api/<ID>/listado` cada 2 s, dibuja una tabla con la insignia de estado de cada fila y trata el caso vacío y el de error con los mensajes comunes. No está en `registry.js`, así que no aparece como pestaña. En el comentario de cabecera explica cómo copiarla y qué cambiar.
+
+> [!warning] Diferencia entre el id del frontend y la carpeta del backend
+> Una carpeta de Python no admite guion, así que el módulo de Seguridad UE tiene `seguridad-ue` como id en el frontend y `seguridad_ue` como carpeta del backend. La API se monta con el nombre de la carpeta del backend, y el frontend debe pedir `/api/seguridad_ue/...`. Está avisado en `docs/MODULOS.md` (sección 2).
+
+#### Tres cambios en el núcleo que hizo falta hacer
+
+1. **`Estado` pasa a `app/core/estado.py`.** Antes vivía dentro del módulo Salud. Si no se movía, Seguridad UE o Logs habrían tenido que importar de Salud o definir sus propios estados, y el color de un «Aviso» podría significar cosas distintas en cada pestaña. Ahora los módulos importan del núcleo (dirección de dependencia correcta: módulos → núcleo). `salud/schemas.py` lo importa de allí, así que nada de lo existente cambia ni se rompió ninguna prueba.
+2. **`main.py` ignora las carpetas que empiezan por `_`.** Es lo que permite tener `_plantilla` dentro de `modules/` sin que se publique como API.
+3. **Los estilos de cada módulo los carga el propio módulo.** Antes `index.html` enlazaba `css/salud.css`, así que cada compañero habría tenido que editar `index.html` para añadir el suyo, y ese fichero se habría llenado de conflictos de git. Ahora un módulo declara `styles: ["css/logs.css"]` en su `index.js`, y `main.js` las carga con `core/styles.js` antes de dibujar el módulo. No duplica una hoja que ya está cargada, y si una hoja falla avisa por consola y la vista sigue funcionando. Salud ya usa este mecanismo.
+
+#### La guía `docs/MODULOS.md`
+
+| Sección | Qué cuenta |
+|---|---|
+| 1. La idea | Un módulo son tres cosas: carpeta del backend, carpeta del frontend y una rama |
+| 2. Reparto | Tabla de pestañas, ids, ramas y responsables (por asignar), con el aviso de los guiones |
+| 3. Preparar el entorno | Clonar, crear el entorno de Python, `pytest` y el servidor. No hace falta Node |
+| 4. Crear tu módulo | Los comandos exactos para copiar las dos plantillas y adaptarlas |
+| 5. Orden de trabajo | Contrato, datos de ejemplo, rutas y pruebas, frontend, pull request, datos reales |
+| 6. Qué se puede tocar | Tabla de zonas: propias, compartidas y de una línea |
+| 7. Estados y colores | Importar de `core/estado`; un dato que no responde es `nodata`, nunca `ok` |
+| 8. Ramas y pull requests | Actualizar desde `main` a menudo y abrir el pull request |
+| 9. Dependencias nuevas | Al final de `requirements.txt`, bajo un comentario con el módulo |
+| 10. Servicio de acciones | **Propuesta** de un servicio único para acciones con efecto real (campos, estados y rutas), pendiente de acordar |
+| 11. Decisiones abiertas | Primera tarea y preguntas por resolver de Logs, Seguridad UE y Asistente |
+| 12. Proteger `main` | Los ajustes de GitHub que hacen obligatorios los revisores y las pruebas |
+| 13. Problemas conocidos | `ensurepip`, git desde otra carpeta, aviso de `httpx` y tipografías sin internet |
+
+#### Revisores: `.github/CODEOWNERS`
+
+Asigna a quien mantiene la base (`@borgg16`, el propietario del repositorio) las zonas compartidas: `backend/app/core/`, `main.py`, `requirements.txt`, las plantillas, `frontend/js/core|shared|shell/`, `registry.js`, los CSS comunes, `index.html`, `design/`, `docs/` y `.github/`. Las carpetas de cada módulo quedan como líneas comentadas con el marcador `@usuario`, para rellenar cuando se sepa quién se encarga de cada pestaña. No se escribió ningún usuario inventado.
+
+> [!warning] Solo avisa si no se activa la protección de `main`
+> CODEOWNERS pide la revisión automáticamente, pero solo es obligatoria si en GitHub (Settings → Branches) se activa «Require review from Code Owners». Esos pasos están en `docs/MODULOS.md` (sección 12) y los tiene que dar quien administra el repositorio.
+
+#### Integración continua: `.github/workflows/pruebas.yml`
+
+```yaml
+name: Pruebas
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - working-directory: backend
+        run: pytest
+```
+
+| Elemento | Qué hace |
+|---|---|
+| `on: push (main)` y `on: pull_request` | Se ejecuta en cada subida a `main` y en cada pull request, así que ninguna fusión llega sin pasar por las pruebas |
+| `runs-on: ubuntu-latest` | Un Linux limpio de GitHub, con el mismo Python 3.12 del laboratorio |
+| `actions/checkout@v4` | Descarga el código |
+| `actions/setup-python@v5` con `cache: pip` | Instala Python 3.12 y reutiliza las dependencias entre ejecuciones para ir más rápido |
+| `pip install -r backend/requirements.txt` | Instala las dependencias del proyecto |
+| `working-directory: backend` y `pytest` | Ejecuta toda la batería, incluidas las comprobaciones estáticas de la interfaz |
+
+Es una comprobación mínima: no hay análisis de estilo del código, ni pruebas de JavaScript con un ejecutor, ni despliegue. El nombre de la comprobación que hay que exigir en la protección de `main` es **`pytest`** (el trabajo del flujo «Pruebas»).
+
+#### Plantilla de pull request: `.github/pull_request_template.md`
+
+Aparece sola al abrir un pull request. Pide qué cambia y a qué módulo pertenece, y trae una lista de comprobación: `pytest` pasa en local; solo se tocaron carpetas propias; el contrato está definido y lo opcional es opcional; hay datos de ejemplo coherentes con `source="mock"`; hay pruebas de las rutas con el caso 404; un dato que no responde es `nodata`; el frontend usa los componentes comunes; los estilos están declarados en `styles` sin editar `index.html`; las dependencias nuevas van al final de `requirements.txt`; y la pantalla se probó en el navegador. Además pide explicar cualquier zona compartida que se haya tocado y cómo probar el cambio.
+
+#### Pruebas del kit
+
+| Fichero | Pruebas | Qué vigila |
+|---|---|---|
+| `test_plantilla.py` | 6 | La plantilla funciona: listado, 404 con mensaje, detalle opcional, fecha fija en el mock, estados del núcleo y que **no** se monta en la aplicación real |
+| `test_kit_de_arranque.py` | 7 | Las rutas de CODEOWNERS existen; no hay responsables inventados; el flujo de pruebas es YAML válido y ejecuta `pytest` en `backend`; la plantilla de pull request trae su lista; la guía nombra ficheros que existen; cada módulo real tiene `router.py` y `schemas.py`; solo se montan los módulos que no empiezan por `_` |
+| `test_frontend.py` (ampliado) | 3 más | Las hojas de estilo que cargan los módulos existen; `index.html` no enlaza los estilos de ningún módulo; la plantilla del frontend no está en el registro |
+
+**Resultado: `66 passed`** (50 anteriores y 16 nuevas), con el aviso de `httpx` ya descrito.
+
+**Comprobado además de las pruebas:**
+
+- **Copia de la plantilla.** Se copió `_plantilla` como módulo nuevo y, sin tocar nada más, `/api/<módulo>/listado` respondió 200 con los tres elementos, el caso inexistente dio 404, la ruta apareció en `/docs`, y la plantilla original siguió sin montarse. La copia se borró después.
+- **Estilos por módulo, en el navegador.** `css/salud.css` lo carga ahora `main.js`; la pantalla se ve igual, no hay hojas duplicadas al cambiar de pestaña y volver, y no hay errores en la consola.
+- **Tres fallos de las propias pruebas, ya corregidos.** Dos comprobaciones tomaban por rutas reales las que citan los comentarios de la plantilla (`./logs/index.js`, `css/<id>.css`), y otra usaba un atributo que esta versión de FastAPI no expone en las rutas incluidas. Eran errores de las comprobaciones, no del código.
+
+> [!warning] Sin comprobar
+> - **El flujo de pruebas no se ha ejecutado nunca en GitHub.** Se validó como YAML y se comprobó su contenido, pero la primera ejecución real es pendiente. Solo entonces aparecerá la comprobación `pytest` entre las que se pueden exigir.
+> - **CODEOWNERS no se ha validado en GitHub.** Se comprobó que todas las rutas existen, pero no que GitHub acepte el formato ni el usuario.
+> - **La protección de `main` no está activada.** Hay que hacerla en GitHub (sección 12 de la guía).
+> - **Un compañero real todavía no ha seguido la guía.** Solo se ha simulado la copia de la plantilla.
+> - **El servicio de acciones solo es una propuesta.** No existe código; Seguridad UE y Asistente dependen de él.
+> - **El kit está sin commit y sin subir a GitHub.** El commit del frontend (`dfb94a2`) sí está subido.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -575,10 +733,10 @@ sequenceDiagram
 ## 6. Estado de git
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe` `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
-- Commit posterior: `869d741 Añade la pila de monitorización de la Fase 2`.
-- Sin commit todavía (frontend de Salud): la carpeta `frontend/` completa, los cambios del backend (`Meta`, `Indicador.note`, servir la interfaz, ruta comodín 404), `test_frontend.py`, el `README.md`, el `CONTRIBUTING.md` y este informe.
-- Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
+- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe`, `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
+- Commits posteriores: `869d741 Añade la pila de monitorización de la Fase 2` y `dfb94a2 Añade el frontend de la pantalla de Salud`.
+- **GitHub:** el remoto es `github.com/borgg16/nemotel` (rama `main`). Está al día hasta `dfb94a2` (frontend de Salud), comprobado el 2026-12-02: quien clone ahora tiene la interfaz, pero **todavía no el kit de arranque**, que sigue sin commit.
+- Sin commit todavía (kit de arranque para módulos): `.github/` (CODEOWNERS, flujo de pruebas y plantilla de pull request), `docs/MODULOS.md`, las plantillas `_plantilla` del backend y del frontend, `backend/app/core/estado.py`, `frontend/js/core/styles.js`, los cambios en `main.py`, `salud/schemas.py`, `main.js`, `registry.js`, `index.html`, `requirements.txt`, tres ficheros de pruebas nuevos o ampliados, `README.md`, `CONTRIBUTING.md`, `frontend/README.md` y este informe.
 
 ## 7. Qué datos pide la pantalla de Salud
 
@@ -682,10 +840,32 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - [ ] Comparar con las capturas del diseño y ajustar diferencias.
 - [ ] «Ajustes» y el avatar son marcadores sin función (aún no hay usuarios).
 
+### 8.6 Desglose del kit de arranque para módulos
+
+- [x] Plantilla de módulo del backend, con su `README.md` y sus pruebas.
+- [x] Plantilla de módulo del frontend.
+- [x] `Estado` movido al núcleo (`core/estado.py`) para que lo compartan todos los módulos.
+- [x] `main.py` ignora las carpetas que empiezan por `_`.
+- [x] Estilos por módulo (`styles` y `core/styles.js`), sin editar `index.html`.
+- [x] Guía `docs/MODULOS.md` de 13 secciones.
+- [x] `.github/CODEOWNERS` con las zonas compartidas y marcadores para los módulos.
+- [x] Integración continua: `.github/workflows/pruebas.yml`.
+- [x] Plantilla de pull request.
+- [x] Marcador de dependencias por módulo en `requirements.txt`.
+- [x] Pruebas del kit (16 nuevas, `66 passed` en total) y prueba de copia de la plantilla.
+- [x] Subir a GitHub el commit del frontend (`dfb94a2`).
+- [ ] Hacer commit del kit y subirlo a GitHub (`git push`).
+- [ ] Activar la protección de `main` en GitHub.
+- [ ] Rellenar los responsables de cada módulo en `CODEOWNERS`.
+- [ ] Primera ejecución real del flujo de pruebas en GitHub y, entonces, hacerlo obligatorio.
+- [ ] Acordar el servicio compartido de acciones (propuesta en la sección 10 de la guía).
+- [ ] Resolver las preguntas abiertas de cada módulo (sección 11 de la guía).
+- [ ] Que un compañero real siga la guía y señale lo que falte.
+
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5).
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5). El kit de arranque para que los compañeros desarrollen los demás módulos está preparado (secciones 4.25 y 8.6).
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -774,7 +954,18 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [x] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas): commit `ff22126`.
 - [x] Hacer commit de la Fase 1.4 (rutas y pruebas): commit `5638e82`.
 - [x] Hacer commit de la Fase 2 (carpeta `deploy/`): commit `869d741`.
-- [ ] Hacer commit del frontend de Salud y de los cambios del backend.
+- [x] Hacer commit del frontend de Salud y de los cambios del backend: commit `dfb94a2`.
+- [ ] Hacer commit del kit de arranque para los módulos (sección 4.25).
+- [x] Subir `dfb94a2` (frontend) a GitHub: comprobado, `main` y `origin/main` coinciden.
+- [ ] Subir el kit de arranque a GitHub con `git push` una vez hecho su commit: hasta entonces, quien clone no lo tendrá.
+- [ ] Activar la protección de `main` en GitHub (Settings → Branches): exigir pull request, una aprobación, revisión de los propietarios del código y la comprobación `pytest`.
+- [ ] Rellenar `.github/CODEOWNERS` con el usuario de GitHub de cada responsable de módulo.
+- [ ] Comprobar la primera ejecución del flujo «Pruebas» en GitHub (nunca se ha ejecutado) y exigirla en la protección de `main`.
+- [ ] Repartir las pestañas: responsable de Logs, Seguridad UE y Asistente (tabla de `docs/MODULOS.md`).
+- [ ] Acordar el servicio compartido de acciones (propuesta en `docs/MODULOS.md`, sección 10) antes de que Seguridad UE y Asistente ejecuten acciones con efecto real.
+- [ ] Resolver las preguntas abiertas de cada módulo (`docs/MODULOS.md`, sección 11): origen de los logs, datos de tráfico por UE para el modelo, cómo se bloquea un UE y qué puede tocar el agente.
+- [ ] Decidir si `requirements.txt` se separa por módulo si los conflictos resultan molestos.
+- [ ] Republicar la demo si cambia la interfaz: el artefacto es una copia anterior al cambio de estilos y sigue funcionando.
 - [ ] Abrir `http://127.0.0.1:8000/` en vuestro navegador y revisar el aspecto, sobre todo las tipografías (Inter y JetBrains Mono necesitan internet; sin ella se usan las del sistema).
 - [ ] Decidir si se instala Node.js para añadir más adelante Vite, TypeScript o pruebas de JavaScript.
 - [ ] Decidir si la URL de Grafana (`frontend/js/config.js`) debe venir de `/api/salud/meta`.
@@ -896,4 +1087,20 @@ Se hizo el commit `869d741` con la pila de monitorización.
 - **Fallos hallados y corregidos:** mini-gráfica engañosa, nombres cortados en la barra lateral, insignia sin la palabra del estado y falso positivo en una prueba.
 - **Sin comprobar:** otros navegadores, anchos pequeños, lector de pantalla, recorrido con teclado y comparación píxel a píxel con el diseño.
 
-**Siguiente paso:** puntos 2.5 a 2.7 del desglose de la Fase 2 (sección 8.4), que requieren el laboratorio en marcha, y revisar el frontend en vuestro navegador (sección 8.5).
+Se hizo el commit `dfb94a2` con el frontend de la pantalla de Salud.
+
+### 2026-12-02 · Demo publicada como artefacto
+
+- Se publicó una demo interactiva de la pantalla de Salud como artefacto **privado** (`https://claude.ai/artifact/SP3tTk1sP6u2c2jz6HDfj6`): reutiliza los ficheros del frontend sin modificar y atiende las peticiones a la API con las respuestas reales guardadas (con las marcas de tiempo renovadas), por lo que funciona sin servidor ni laboratorio.
+- Lleva una franja superior que avisa de que son datos de ejemplo y un diálogo «Sobre esta demo» con el estado del proyecto. El enlace a Grafana está oculto porque apunta a un equipo del laboratorio.
+- Se probó en local con un servidor de ficheros estáticos, sin errores en la consola, y se corrigieron dos fallos (la barra lateral quedaba cortada bajo la franja y el diálogo se abría desplazado). **No se ha podido comprobar en el visor de claude.ai.** Para compartirla hay que usar el menú «Compartir» de la página.
+
+### 2026-12-02 · Kit de arranque para los módulos
+
+- Preparado el kit completo (sección 4.25): plantillas de módulo del backend y del frontend, `Estado` en el núcleo, estilos por módulo, guía `docs/MODULOS.md`, `CODEOWNERS`, integración continua con `pytest` en GitHub, plantilla de pull request y marcador de dependencias.
+- **Resultado de las pruebas:** `66 passed` (50 anteriores y 16 nuevas: 6 de la plantilla, 7 del kit y 3 del frontend).
+- **Comprobado:** la copia de la plantilla como módulo nuevo funciona sin tocar nada más; los estilos de Salud se cargan desde el módulo sin duplicados y sin errores en la consola.
+- **Corregido durante el trabajo:** tres fallos de las propias comprobaciones (comentarios con rutas de ejemplo tomados por reales y un atributo inexistente en esta versión de FastAPI), más la reserva de altura de la franja de la demo.
+- **Pendiente:** hacer commit del kit y subirlo a GitHub (el frontend ya está subido), activar la protección de `main`, rellenar los responsables, ejecutar por primera vez el flujo de pruebas en GitHub, acordar el servicio compartido de acciones y resolver las preguntas de cada módulo (secciones 8.6 y 11).
+
+**Siguiente paso:** hacer commit del kit y subirlo a GitHub (`git push`) para que los compañeros puedan clonar con él; después, repartir las pestañas y activar la protección de `main` (sección 8.6). La Fase 2 sigue pendiente de arrancarse con el laboratorio en marcha (sección 8.4).

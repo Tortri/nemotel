@@ -18,6 +18,8 @@ nemotel/
 ├─ frontend/       Interfaz web de Salud (HTML, CSS y JavaScript sin compilar)
 ├─ deploy/         Pila de monitorización: Prometheus y exporters (Fase 2)
 ├─ design/         Referencia visual: DESIGN.md, pantallas y logo
+├─ docs/           Guías: cómo desarrollar un módulo (MODULOS.md)
+├─ .github/        Revisores (CODEOWNERS), pruebas automáticas y plantilla de pull request
 ├─ CONTRIBUTING.md Cómo colaborar (ramas, módulos, convenciones)
 └─ README.md
 ```

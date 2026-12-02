@@ -10,6 +10,12 @@ client = TestClient(app)
 JS_DIR = FRONTEND_DIR / "js"
 
 
+def codigo(fichero: Path) -> str:
+    """Contenido del fichero sin las líneas de comentario (//): pueden citar rutas de ejemplo."""
+    lineas = fichero.read_text(encoding="utf-8").splitlines()
+    return "\n".join(l for l in lineas if not l.lstrip().startswith("//"))
+
+
 def test_la_raiz_sirve_la_interfaz():
     r = client.get("/")
     assert r.status_code == 200
@@ -55,7 +61,7 @@ def test_todos_los_import_de_la_interfaz_apuntan_a_un_fichero_que_existe():
     assert len(ficheros) > 20
     rotos = []
     for fichero in ficheros:
-        for destino in IMPORT.findall(fichero.read_text(encoding="utf-8")):
+        for destino in IMPORT.findall(codigo(fichero)):
             if not (fichero.parent / destino).resolve().is_file():
                 rotos.append(f"{fichero.relative_to(JS_DIR)} → {destino}")
     assert rotos == []
@@ -67,6 +73,27 @@ def test_cada_modulo_del_registro_tiene_su_index():
     assert ids == ["salud", "logs", "seguridad-ue", "asistente"]
     for id_ in ids:
         assert (JS_DIR / "modules" / id_ / "index.js").is_file(), id_
+
+
+def test_las_hojas_de_estilo_que_cargan_los_modulos_existen():
+    declaradas = set()
+    for fichero in (JS_DIR / "modules").rglob("*.js"):
+        declaradas |= set(re.findall(r'["\'](css/[^"\']+\.css)["\']', codigo(fichero)))
+    assert "css/salud.css" in declaradas
+    for ruta in declaradas:
+        assert (FRONTEND_DIR / ruta).is_file(), ruta
+
+
+def test_index_no_enlaza_los_estilos_de_ningun_modulo():
+    # Los estilos de cada módulo los carga main.js: así nadie edita index.html para añadir los suyos
+    index = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'href="css/salud.css"' not in index
+
+
+def test_la_plantilla_del_frontend_no_esta_en_el_registro():
+    registro = (JS_DIR / "modules" / "registry.js").read_text(encoding="utf-8")
+    assert "_plantilla" not in registro.split("export const MODULES")[1]
+    assert (JS_DIR / "modules" / "_plantilla" / "index.js").is_file()
 
 
 HTML_PELIGROSO = re.compile(r"\.(?:inner|outer)HTML\b|insertAdjacentHTML|document\.write")

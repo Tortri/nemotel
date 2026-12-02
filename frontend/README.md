@@ -26,7 +26,7 @@ frontend/
 └─ js/
    ├─ main.js          Arranque y enrutado por módulos (#salud, #logs…)
    ├─ config.js        Ajustes (dirección de la API, URL de Grafana…)
-   ├─ core/            api, stream, store, dom, iconos, formato, estados, tema
+   ├─ core/            api, stream, store, dom, iconos, formato, estados, tema, estilos
    ├─ shared/          Componentes que usa más de un módulo
    ├─ shell/           Cabecera, barra lateral, atajos de teclado, avisos
    └─ modules/         Una carpeta por pestaña
@@ -57,10 +57,12 @@ API ──fetch cada 1 s──► core/stream.js ──evento "data"──► mo
 
 ## Añadir un módulo (pestaña)
 
-1. Crear `js/modules/<id>/index.js` que exporte por defecto:
+1. Lo más rápido: copiar `js/modules/_plantilla/` a `js/modules/<id>/` (es un ejemplo que funciona y no es una pestaña).
+   O crear `js/modules/<id>/index.js` desde cero, que exporte por defecto:
 
    ```js
    export default {
+     styles: ["css/<id>.css"], // opcional: hojas de estilo propias, las carga main.js antes de mount
      mount(container, { store, toast }) {
        // dibujar dentro de `container`
        return { unmount() { /* parar temporizadores y suscripciones */ } };
@@ -75,7 +77,8 @@ API ──fetch cada 1 s──► core/stream.js ──evento "data"──► mo
    ```
 
 3. Reutilizar los componentes de `js/shared/` y las clases de `css/components.css` en lugar de inventar estilos.
-4. Si el módulo necesita estilos propios, crear `css/<id>.css` y enlazarlo en `index.html`.
+4. Si el módulo necesita estilos propios, crear `css/<id>.css` y declararlo en `styles` (paso 1). **No se edita `index.html`.**
+5. La guía completa del equipo, con el flujo de ramas y pull requests, está en `docs/MODULOS.md`.
 
 Los módulos Logs, Seguridad UE y Asistente existen como vistas «en desarrollo» (`js/shared/pendiente.js`):
 quien los desarrolle sustituye el `index.js` de su carpeta.

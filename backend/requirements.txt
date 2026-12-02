@@ -6,3 +6,5 @@ websockets>=12.0
 psutil>=6.0
 pyyaml>=6.0
 pytest>=8.0
+
+# --- Dependencias por módulo: añadid las vuestras aquí debajo, con un comentario con el nombre del módulo ---

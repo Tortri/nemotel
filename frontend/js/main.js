@@ -3,6 +3,7 @@
 
 import { clear } from "./core/dom.js";
 import { store } from "./core/store.js";
+import { loadStyles } from "./core/styles.js";
 import { initTheme } from "./core/theme.js";
 import { MODULES } from "./modules/registry.js";
 import { stateMessage } from "./shared/state-message.js";
@@ -32,6 +33,7 @@ async function navigate() {
 
   try {
     const module = (await entry.loader()).default;
+    await Promise.all((module.styles ?? []).map(loadStyles)); // hojas de estilo propias del módulo
     if (token !== navigationToken) return; // el usuario ya se fue a otra pestaña
     current = module.mount(outlet, { store, toast }) ?? null;
   } catch (error) {

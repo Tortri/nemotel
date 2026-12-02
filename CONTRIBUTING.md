@@ -5,6 +5,9 @@
 Cada pestaña de la aplicación es un módulo independiente. Trabajáis en vuestra carpeta
 y casi nunca tocáis ficheros comunes, así se evitan los conflictos.
 
+**Guía paso a paso: [`docs/MODULOS.md`](docs/MODULOS.md).** Para empezar un módulo se copian las plantillas
+`backend/app/modules/_plantilla/` y `frontend/js/modules/_plantilla/`.
+
 ## Ramas
 
 - `main` está protegida: solo se cambia con pull request revisada por otra persona.
@@ -21,6 +24,9 @@ git fetch origin && git merge origin/main
 - `app/main.py` descubre los módulos solo: no hay que registrar nada a mano.
 - Prefijo de la API por módulo: `/api/<nombre>/...`.
 - Las pruebas de cada módulo van en `backend/tests/`.
+- Los estados (`ok`, `warning`, `serious`, `critical`, `nodata`, `na`) se importan de `app.core.estado`; no se definen otros.
+- Cada pull request ejecuta las pruebas en GitHub (flujo «Pruebas», comprobación `pytest`) y debe pasar. La plantilla del pull request trae una lista de comprobación.
+- Los revisores de cada zona están en `.github/CODEOWNERS`.
 
 ## Módulos del frontend
 

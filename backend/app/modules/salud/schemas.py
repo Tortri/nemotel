@@ -1,19 +1,11 @@
 """Contrato de datos del módulo Salud: la forma de lo que devuelve la API."""
 
 from datetime import datetime
-from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel
 
-
-class Estado(str, Enum):
-    ok = "ok"              # correcto
-    warning = "warning"    # aviso
-    serious = "serious"    # grave (fallo funcional, caída de enlace)
-    critical = "critical"  # crítico
-    nodata = "nodata"      # debería responder y no lo hace
-    na = "na"              # no aplica en este laboratorio
+from ...core.estado import Estado  # los seis estados son comunes a todos los módulos
 
 
 class Umbrales(BaseModel):

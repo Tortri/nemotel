@@ -28,7 +28,8 @@ def health() -> dict[str, str]:
 
 def _montar_modulos() -> None:
     for info in pkgutil.iter_modules(modules.__path__):
-        if not info.ispkg:
+        # Las carpetas que empiezan por «_» (como _plantilla) no son módulos: no se montan.
+        if not info.ispkg or info.name.startswith("_"):
             continue
         try:
             mod = importlib.import_module(f"{modules.__name__}.{info.name}.router")

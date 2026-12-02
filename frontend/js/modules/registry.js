@@ -2,9 +2,11 @@
 // para añadir un módulo nuevo.
 //
 // Contrato de un módulo (el index.js de su carpeta exporta por defecto):
-//   { mount(container, { store, toast }) → { unmount() } }
+//   { styles?: ["css/<id>.css"], mount(container, { store, toast }) → { unmount() } }
+//   - styles (opcional): hojas de estilo propias; main.js las carga antes de llamar a mount.
 //   - mount dibuja el módulo dentro de `container` y devuelve cómo deshacerlo.
 //   - unmount debe parar temporizadores y suscripciones al store.
+//   - La carpeta js/modules/_plantilla/ es un punto de partida que no está en esta lista.
 
 export const MODULES = [
   { id: "salud", title: "Salud", shortcut: "s", loader: () => import("./salud/index.js") },

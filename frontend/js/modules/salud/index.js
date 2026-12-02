@@ -50,6 +50,7 @@ const fingerprint = (data) => JSON.stringify(data, (key, value) => (key === "ts"
 export default {
   id: "salud",
   title: "Salud",
+  styles: ["css/salud.css"],
 
   mount(container, { store, toast }) {
     const local = { uesView: "table", data: null, fingerprint: null };

@@ -1,0 +1,38 @@
+# Quién revisa cada zona. GitHub pide su revisión automáticamente en los pull requests.
+# Solo es obligatoria si en Settings → Branches se activa «Require review from Code Owners»
+# (ver docs/MODULOS.md, sección 12).
+
+# --- Zonas compartidas: las revisa quien mantiene la base ---
+/backend/app/core/                       @borgg16
+/backend/app/main.py                     @borgg16
+/backend/app/modules/_plantilla/         @borgg16
+/backend/requirements.txt                @borgg16
+/frontend/js/core/                       @borgg16
+/frontend/js/shared/                     @borgg16
+/frontend/js/shell/                      @borgg16
+/frontend/js/modules/_plantilla/         @borgg16
+/frontend/js/modules/registry.js         @borgg16
+/frontend/css/tokens.css                 @borgg16
+/frontend/css/base.css                   @borgg16
+/frontend/css/shell.css                  @borgg16
+/frontend/css/components.css             @borgg16
+/frontend/index.html                     @borgg16
+/design/                                 @borgg16
+/docs/                                   @borgg16
+/.github/                                @borgg16
+
+# --- Módulos: sustituid @usuario por el usuario de GitHub de cada responsable ---
+# /backend/app/modules/logs/             @usuario
+# /backend/tests/test_logs.py            @usuario
+# /frontend/js/modules/logs/             @usuario
+# /frontend/css/logs.css                 @usuario
+#
+# /backend/app/modules/seguridad_ue/     @usuario
+# /backend/tests/test_seguridad_ue.py    @usuario
+# /frontend/js/modules/seguridad-ue/     @usuario
+# /frontend/css/seguridad-ue.css         @usuario
+#
+# /backend/app/modules/asistente/        @usuario
+# /backend/tests/test_asistente.py       @usuario
+# /frontend/js/modules/asistente/        @usuario
+# /frontend/css/asistente.css            @usuario

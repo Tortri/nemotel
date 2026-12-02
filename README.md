@@ -58,7 +58,7 @@ docker compose -f deploy/compose.monitoring.yml up -d
 ```
 
 Prometheus queda en <http://127.0.0.1:9091>. Antes de arrancar, comprobad en `deploy/process-exporter/config.yml`
-que los nombres de proceso coinciden con los de vuestro equipo (`ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"`).
+que los nombres de proceso coinciden con los de vuestro equipo (`ps -eo comm | sort -u | grep -E "gnb|srsue|5gc|mongod"`).
 
 ## Diseño
 

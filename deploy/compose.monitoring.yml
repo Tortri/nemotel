@@ -39,11 +39,11 @@ services:
     volumes:
       - /:/host:ro,rslave
 
-  # Métricas por proceso (gnb, srsue y las funciones de red de Open5GS).
+  # Métricas por proceso (gnb, srsue y el core de Open5GS: el proceso padre «5gc» y cada función de red).
   # pid: host permite ver los procesos del equipo, incluidos los del contenedor del core.
   # SYS_PTRACE permite leer E/S y descriptores de procesos de otros usuarios (el gNB corre como root).
   process-exporter:
-    image: ncabatoff/process-exporter:0.8.4
+    image: ncabatoff/process-exporter:0.8.7
     restart: unless-stopped
     pid: host
     cap_add:

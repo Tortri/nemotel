@@ -57,8 +57,9 @@ echo "== 3. Retención de datos"
 retencion=$(curl -sf -m 5 "$PROM/api/v1/status/flags" | python3 -c '
 import json, sys
 print(json.load(sys.stdin)["data"].get("storage.tsdb.retention.time", ""))')
-if [ "$retencion" = "24h" ]; then
-  ok "retención de 24 h"
+# Prometheus normaliza 24h a «1d» al informar de sus parámetros: es la misma retención
+if [ "$retencion" = "24h" ] || [ "$retencion" = "1d" ]; then
+  ok "retención de 24 h (Prometheus la informa como '$retencion')"
 else
   fallo "retención esperada 24h, encontrada '${retencion:-ninguna}'"
 fi
@@ -79,7 +80,7 @@ visibles=$(consulta "namedprocess_namegroup_num_procs" | series groupname)
 if [ -z "$visibles" ]; then
   fallo "process-exporter no devuelve ningún grupo (¿el job 'processes' está caído?)"
 else
-  for proceso in gnb srsue open5gs-amfd open5gs-smfd open5gs-upfd; do
+  for proceso in gnb srsue 5gc mongod open5gs-amfd open5gs-smfd open5gs-upfd; do
     cantidad=$(echo "$visibles" | awk -v p="$proceso" '$1 == p {print $2}')
     if [ -n "$cantidad" ] && [ "${cantidad%.*}" -ge 1 ] 2>/dev/null; then
       ok "'$proceso' visible ($cantidad proceso/s)"

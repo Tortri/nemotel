@@ -3,7 +3,7 @@
 # El primer grupo que coincide es el que cuenta.
 #
 # Para ver cómo se llaman realmente en vuestro equipo, con el laboratorio en marcha:
-#   ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"
+#   ps -eo comm | sort -u | grep -E "gnb|srsue|5gc|mongod|open5gs"
 # y ajustad las listas de abajo si algún nombre es distinto.
 
 process_names:
@@ -13,8 +13,21 @@ process_names:
   - name: "srsue"
     comm: [srsue]
 
-  # Funciones de red de Open5GS (corren dentro del contenedor del core, pero
-  # se ven desde el equipo gracias a pid: host). Cada una forma su propio grupo.
+  # Core de Open5GS del laboratorio. El compose de ocudu lo arranca con `5gc -c open5gs-5gc.yml`:
+  # «5gc» es el proceso padre, que lanza cada función de red como un proceso hijo (open5gs-amfd,
+  # open5gs-smfd, open5gs-upfd…). Este grupo recoge el padre y sus ayudantes del arranque
+  # (script de entrada, webui); las funciones, que tienen nombre propio, forman sus grupos más abajo.
+  # Todo corre dentro del contenedor, pero se ve desde el equipo gracias a pid: host.
+  - name: "5gc"
+    comm: [5gc]
+
+  # Base de datos de suscriptores del core (también corre dentro del contenedor).
+  - name: "mongod"
+    comm: [mongod]
+
+  # Cada función de red del core es un proceso propio con su nombre (comprobado en el laboratorio
+  # el 2026-12-02: 11 procesos hijo de «5gc»). Cada una forma su grupo, lo que permite medir
+  # CPU y memoria por función (AMF, SMF, UPF…).
   - name: "{{.Comm}}"
     comm:
       - open5gs-nrfd

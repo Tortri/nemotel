@@ -78,7 +78,9 @@ nemotel/
 │     ├─ test_salud_rutas.py
 │     ├─ test_frontend.py
 │     ├─ test_plantilla.py
-│     └─ test_kit_de_arranque.py
+│     ├─ test_kit_de_arranque.py
+│     ├─ test_fixture_gnb.py
+│     └─ fixtures/gnb_ws_muestra.json   ← mensajes reales del gNB (WebSocket)
 ├─ deploy/                       ← pila de monitorización (Fase 2)
 │  ├─ compose.monitoring.yml
 │  ├─ prometheus/prometheus.yml
@@ -378,7 +380,7 @@ Prometheus guarda las métricas a lo largo del tiempo; `node_exporter` y `proces
 |---|---|
 | `compose.monitoring.yml` | Define los tres contenedores, sus puertos y volúmenes |
 | `prometheus/prometheus.yml` | Dice a Prometheus a quién preguntar y cada cuánto |
-| `process-exporter/config.yml` | Dice qué procesos medir: `gnb`, `srsue` y las funciones de red de Open5GS |
+| `process-exporter/config.yml` | Dice qué procesos medir: `gnb`, `srsue`, el core (el proceso padre `5gc` y cada función de red) y `mongod` |
 | `verificar_fase2.sh` | Script que comprueba, con un resultado claro, que todo funciona |
 
 ```mermaid
@@ -400,16 +402,28 @@ flowchart LR
 | `process-exporter` con `pid: host` y `SYS_PTRACE` | Ve los procesos del equipo, incluidos los del contenedor del core, y puede leer la E/S del gNB, que corre como root |
 | Versiones de imagen fijadas | Resultados reproducibles; ver el aviso más abajo |
 
-> [!warning] Sin verificar contra los contenedores reales
-> Las etiquetas de imagen (`prom/prometheus:v2.55.1`, `prom/node-exporter:v1.8.2`, `ncabatoff/process-exporter:0.8.4`) y los nombres de proceso del core de Open5GS se han fijado de memoria y no se han descargado ni ejecutado todavía. Si una imagen no se descarga o un proceso no aparece, se corrige el fichero correspondiente.
+> [!warning] Etiquetas de imagen: una estaba mal y se corrigió
+> Las etiquetas se habían fijado de memoria. El 2026-12-02 se comprobó con `docker manifest inspect` (consulta los metadatos en Docker Hub, sin descargar las imágenes): `prom/prometheus:v2.55.1` y `prom/node-exporter:v1.8.2` **existen** (con variante `linux/amd64`), pero `ncabatoff/process-exporter:0.8.4` **no existe** y la pila habría fallado al arrancar. Se cambió a `0.8.7`, que sí existe y publica `linux/amd64`, `linux/arm` y `linux/arm64`. Las etiquetas `0.8.2` a `0.8.6` y `v0.8.4` tampoco existen.
+>
+> Sigue sin comprobarse que los contenedores arranquen.
+
+> [!warning] Cómo corre el core: un proceso padre `5gc` y un proceso por función de red
+> El compose de `ocudu` arranca el core con `command: 5gc -c open5gs-5gc.yml`. La configuración inicial de `process-exporter` buscaba `open5gs-amfd`, `open5gs-smfd`, `open5gs-upfd`… como procesos separados, y eso resultó ser **correcto**.
+>
+> Hubo un error intermedio que conviene dejar registrado: al leer el compose y la imagen (2026-12-02, antes de arrancar el laboratorio) se **dedujo mal** que el core era «un único proceso llamado `5gc`», y la configuración se cambió en esa dirección, con la conclusión (también equivocada) de que no se podría medir cada función por separado. Al arrancar el laboratorio de verdad, `ps` mostró que `5gc` es un proceso **padre que lanza cada función de red como proceso hijo**: 11 procesos (`open5gs-nrfd`, `-scpd`, `-amfd`, `-smfd`, `-upfd`, `-ausfd`, `-udmd`, `-pcfd`, `-nssfd`, `-bsfd` y `-udrd`), cada uno con su nombre.
+>
+> Configuración final: grupos `gnb`, `srsue`, `5gc` (el padre y sus ayudantes del arranque, como el script de entrada y la webui), `mongod` y uno por cada función de red. El script de verificación espera `gnb`, `srsue`, `5gc`, `mongod`, `open5gs-amfd`, `open5gs-smfd` y `open5gs-upfd`.
+>
+> Consecuencia para el diseño: **sí se puede** mostrar CPU y memoria por función del core (por ejemplo, SMF y UPF para el «Uso SMF/UPF plano»). Lo que `process-exporter` no da son las cifras propias de Open5GS, como las sesiones PDU y los UEs registrados.
 
 **Consultas previstas para la pantalla** (provisionales, se confirmarán en la Fase 4 con datos reales):
 
 | Dato de la pantalla | Consulta (PromQL) |
 |---|---|
-| CPU del gNB (% de un núcleo) | `100 * sum(rate(namedprocess_namegroup_cpu_seconds_total{groupname="gnb"}[30s]))` |
+| CPU del gNB (% de un núcleo; puede pasar de 100) | `100 * sum(rate(namedprocess_namegroup_cpu_seconds_total{groupname="gnb"}[30s]))` |
+| CPU del gNB (% del equipo) | `100 * sum(rate(namedprocess_namegroup_cpu_seconds_total{groupname="gnb"}[30s])) / on() count(count(node_cpu_seconds_total{mode="idle"}) by (cpu))` |
 | RAM residente del gNB (bytes) | `namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"}` |
-| RAM del gNB (% del equipo) | `100 * namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"} / node_memory_MemTotal_bytes` |
+| RAM del gNB (% del equipo) | `100 * namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"} / on() node_memory_MemTotal_bytes` (el `on()` es imprescindible: ver 4.26) |
 | Hilos del proceso | `namedprocess_namegroup_num_threads{groupname="gnb"}` |
 | Uptime del proceso (s) | `time() - namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"}` |
 | Reinicios en 24 h | `changes(namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"}[24h])` |
@@ -424,7 +438,7 @@ flowchart LR
 2. Los tres orígenes (`prometheus`, `node`, `processes`) están activos (`up = 1`).
 3. La retención es de 24 h.
 4. `node_exporter` mide el equipo (muestra la RAM total).
-5. Se ven los procesos del laboratorio (`gnb`, `srsue`, `open5gs-amfd`, `open5gs-smfd`, `open5gs-upfd`). Si alguno no se ve, da un **aviso** y no un fallo, porque puede que el laboratorio no esté arrancado.
+5. Se ven los procesos del laboratorio (`gnb`, `srsue`, `5gc`, `mongod` y las funciones `open5gs-amfd`, `open5gs-smfd` y `open5gs-upfd`). Si alguno no se ve, da un **aviso** y no un fallo, porque puede que el laboratorio no esté arrancado.
 
 **Cómo se arranca y se comprueba** (con el laboratorio en marcha):
 
@@ -446,10 +460,10 @@ docker compose -f deploy/compose.monitoring.yml up -d
 | Script contra un Prometheus que no responde | `[FALLO]` claro y código de salida 1 |
 | Script contra un Prometheus **simulado** en buen estado | Todo `[OK]`, tres `[AVISO]` por procesos que el simulador no ofrece, código 0 |
 | Script contra un Prometheus **simulado** en mal estado | Tres `[FALLO]` (job caído, retención incorrecta, sin procesos), código 1 |
-| Arranque de los contenedores reales y medida de los procesos del laboratorio | **Pendiente** |
+| Arranque de los contenedores reales y medida de los procesos del laboratorio | **Hecho el 2026-12-02** (ver la sección 4.26) |
 
 > [!note] Alcance de la prueba
-> El simulador solo comprueba que el script interpreta bien las respuestas de la API de Prometheus. No demuestra que los exporters vean vuestros procesos.
+> El simulador solo comprueba que el script interpreta bien las respuestas de la API de Prometheus. No demuestra que los exporters vean vuestros procesos. Esa demostración se hizo después con el laboratorio real (sección 4.26).
 
 ### 4.19 Cambios del backend para poder servir la interfaz
 
@@ -712,6 +726,129 @@ Aparece sola al abrir un pull request. Pide qué cambia y a qué módulo pertene
 > - **El servicio de acciones solo es una propuesta.** No existe código; Seguridad UE y Asistente dependen de él.
 > - **El kit está sin commit y sin subir a GitHub.** El commit del frontend (`dfb94a2`) sí está subido.
 
+### 4.26 Verificación real de la Fase 2 con el laboratorio
+
+Hasta aquí la pila de monitorización solo se había comprobado con un Prometheus simulado. El 2026-12-02 se probó con el laboratorio de verdad.
+
+**Dónde se hizo.** En un equipo con Ubuntu 24.04 nativo (x86_64, 16 núcleos, 15 GB de RAM) que tiene instalado el laboratorio completo (`gnb`, `srsue`, los scripts `arm-*` y la imagen del core de Open5GS). **No era la distro WSL `ARM-Ubuntu`** que describe el `LEEME` del laboratorio, así que la duda de cómo se comporta la pila en WSL sigue abierta.
+
+**Cómo se montó.**
+
+1. El core de Open5GS se levantó con `docker compose up -d 5gc` desde `~/arm/ocudu/docker` (Docker no pide contraseña en este usuario); quedó sano en 25 s.
+2. El gNB y el UE los lanzó el usuario con `arm-lab` en tmux, porque necesitan `sudo`. El gNB mostró al UE con RNTI 4601.
+3. La pila se arrancó con `docker compose -f deploy/compose.monitoring.yml up -d`, que descargó las tres imágenes (`prom/prometheus:v2.55.1`, `prom/node-exporter:v1.8.2`, `ncabatoff/process-exporter:0.8.7`).
+
+**Procesos que ve `process-exporter`** (comprobado con `ps` en el equipo y con el script):
+
+| Grupo | Procesos | Observación |
+|---|---|---|
+| `gnb` | 1 | Corre como root |
+| `srsue` | 1 | |
+| `5gc` | 6 | El proceso padre del core y sus ayudantes del arranque (script de entrada y webui); 37 hilos y 220 MB en conjunto |
+| `mongod` | 1 | Base de datos de suscriptores, dentro del contenedor del core (123 MB) |
+| `open5gs-amfd`, `-smfd`, `-upfd`, `-nrfd`, `-scpd`, `-ausfd`, `-udmd`, `-pcfd`, `-nssfd`, `-bsfd`, `-udrd` | 1 cada uno | Las 11 funciones de red, cada una como proceso propio; `open5gs-smfd` tiene 37 hilos y 52 MB, `open5gs-amfd` 45 MB y `open5gs-upfd` 32 MB |
+
+**Script de verificación:** los cinco bloques en `[OK]` y código de salida 0. En la primera pasada dio un falso fallo en la retención (ver más abajo).
+
+**Consultas de la tabla 4.17 contra datos reales** (valores del momento de la prueba, con unos dos minutos de datos):
+
+| Dato | Valor | Observación |
+|---|---|---|
+| CPU del gNB (% de un núcleo) | 193 a 195 | Casi dos núcleos ocupados |
+| CPU del gNB (% del equipo) | 12,17 | Con 16 núcleos |
+| RAM residente del gNB | 2.722 MB | |
+| RAM del gNB (% del equipo) | 17,75 | Tras corregir la consulta (ver más abajo) |
+| Hilos del gNB | 13 | |
+| Uptime del gNB | 1 min 36 s | |
+| Reinicios del gNB en 24 h | 0 | |
+| Escritura del gNB | 0 KB/s | Aunque `gnb.log` crece (+16 KB en 1 s) |
+| CPU del grupo `5gc` (padre y ayudantes) | 0,00 | Sin tráfico |
+| RAM del grupo `5gc` | 220 MB | |
+| RAM de las 11 funciones de red (suma) | 260 MB | Valor sumado a mano de la tabla de grupos; la consulta se escribiría con `sum(...{groupname=~"open5gs-.*"})` (sin probar) |
+| CPU de `srsue` | 42,84 | |
+| CPU del equipo (%) | 26,12 | |
+| RAM del equipo (%) | 74,85 | |
+| Disco usado (%) | 47,36 | `mountpoint="/"` funciona |
+
+**Cuatro problemas que solo aparecieron al probar de verdad, ya corregidos:**
+
+1. **La imagen `ncabatoff/process-exporter:0.8.4` no existe.** La pila no habría arrancado. Se cambió a `0.8.7` tras comprobar los metadatos con `docker manifest inspect`.
+2. **Faltaba el proceso padre `5gc`, y una deducción mía fue errónea.** La configuración inicial ya buscaba las funciones de red (`open5gs-amfd`…), pero no el padre `5gc` ni `mongod`. Al leer el `docker-compose` deduje por error que el core era un solo proceso y reescribí la configuración en ese sentido; la prueba real lo desmintió (el core son el padre `5gc` más 11 procesos hijo). La configuración final lleva los dos: el grupo `5gc`, `mongod` y un grupo por función.
+3. **El script daba un fallo falso en la retención.** Esperaba el texto `24h`, pero Prometheus informa de su retención normalizada como `1d`. El script acepta ahora las dos formas.
+4. **La consulta del porcentaje de RAM del gNB no devolvía nada.** Las series del proceso y del equipo tienen etiquetas `job` e `instance` distintas, así que la división no las emparejaba. Con `/ on() node_memory_MemTotal_bytes` funciona. Es una lección general: toda consulta que combine métricas de `process-exporter` con métricas de `node_exporter` necesita `on()`.
+
+**Lo que esto cambia para el diseño:**
+
+- El «CPU carga %» de la tarjeta del gNB necesita una definición: los 64 % del diseño eran un dato de ejemplo, y el gNB real usa unos 1,9 núcleos (≈12 % del equipo).
+- Las «E/S de escritura» del gNB no se pueden obtener con `process-exporter` tal como está: dan 0 aunque el proceso escribe en su log.
+- El detalle por función de red del core (SMF, UPF…) **sí** está disponible: cada función es un proceso con su propio grupo. Lo que falta son las cifras de Open5GS (sesiones PDU, UEs registrados), que solo darían sus métricas propias.
+
+> [!warning] Sin comprobar
+> - Las métricas propias de Open5GS (`/metrics`) y el WebSocket del gNB: no se ha mirado ninguno todavía.
+> - El comportamiento con tráfico real (no se ejecutó `iperf3`): el core estaba en reposo.
+> - El histórico: solo había unos minutos de datos, así que no se probaron las ventanas de 15 min, 1 h y 24 h ni la retención efectiva.
+> - La pila en la distro WSL `ARM-Ubuntu` (`pid: host`, el montaje `rslave` y `SYS_PTRACE` allí).
+> - La estabilidad de la pila a lo largo de horas.
+
+### 4.27 Qué datos reales hay para cada bloque de la pantalla de Salud
+
+Con el laboratorio en marcha (2026-12-02) se inspeccionaron las tres fuentes de datos reales que alimentarán la pantalla: Prometheus (procesos y equipo), el WebSocket del gNB y las métricas del core.
+
+**El WebSocket del gNB** (`ws://172.19.1.1:8001`, activo porque el gNB corre con `gnb_zmq.yaml`, que lleva `remote_control` y `metrics`):
+
+- No emite nada al conectarse: hay que enviar `{"cmd": "metrics_subscribe"}` (orden de solo lectura). El primer mensaje es la confirmación y los siguientes son las métricas, periódicas.
+- Llegan dos clases de mensaje: `du` y `cells`. Muestra real guardada en `backend/tests/fixtures/gnb_ws_muestra.json`.
+- `cells[0].cell_metrics` trae datos de la celda (PCI, latencias, errores de PDCCH, uso de PUCCH…) y `cells[0].ue_list[]` trae un elemento por UE con `rnti`, `ue`, `cqi`, `dl_brate`, `ul_brate`, `dl_mcs`, `ul_mcs`, `dl_nof_ok`, `dl_nof_nok`, `ul_nof_ok`, `ul_nof_nok`, `pucch_snr_db`, `pusch_rsrp_db`, `ta_ns`, `bsr` y más.
+- **El RNTI viene en decimal:** 17921 equivale a `0x4601`, el mismo UE «4601» del diseño.
+- **No hay IMSI** en ningún campo.
+- **El SNR sin medida llega como `-99.9`** (el UE estaba en reposo). Es un valor centinela, no un SNR: se tiene que tratar como «sin datos».
+- El BLER no viene calculado: sale de `nof_nok / (nof_ok + nof_nok)`.
+
+**Las métricas propias del core** (Open5GS):
+
+- El `open5gs-5gc.yml` tiene bloque `metrics` en el **SMF** (`127.0.0.4:9090`) y en el **PCF** (`127.0.0.13:9090`). El AMF no lo tiene.
+- Son direcciones de loopback **dentro del contenedor**: desde el equipo no responden (se probó `10.53.1.2`, `127.0.0.4` y `127.0.0.5`).
+- Desde dentro del contenedor (`docker exec`) sí responden, con 29 y 12 series. Entre ellas: `ues_active`, `bearers_active`, `fivegs_smffunction_sm_sessionnbr`, `fivegs_smffunction_sm_pdusessioncreationsucc` y `fivegs_pcffunction_pa_sessionnbr`.
+- «UEs registrados» no tiene métrica de AMF; `ues_active` del SMF (UEs con sesión) sería una aproximación.
+- Para llegar a ellas hay tres caminos, sin decidir: ejecutar la consulta con `docker exec` desde el backend; un contenedor auxiliar que comparta la red del contenedor del core; o cambiar las direcciones en la configuración del core (es lo más invasivo, porque toca el laboratorio).
+
+**Estado de cada bloque de la pantalla con datos reales:**
+
+| Bloque | Fuente real | Estado |
+|---|---|---|
+| Aviso global y estado de cada elemento | Evaluador con umbrales (Fase 3) | Falta construirlo |
+| gNB: RAM, CPU, hilos, uptime, reinicios, tendencia | Prometheus (`process-exporter`) | Datos disponibles y consultas probadas; falta el recolector |
+| gNB: CPU «%» | Prometheus | Hay que definir la base (≈194 % de un núcleo, ≈12 % del equipo) |
+| gNB: disco `/var` | Prometheus (`node_exporter`) | Disponible |
+| Core: CPU y RAM por función de red | Prometheus (`process-exporter`, 11 grupos) | Disponible |
+| Core: sesiones PDU | Métricas del SMF dentro del contenedor | Datos existen; falta el camino hasta ellos |
+| Core: UEs registrados | `ues_active` del SMF (aproximación) | Datos existen; falta el camino |
+| Core: sparkline SMF/UPF | Prometheus (CPU de `open5gs-smfd` y `-upfd`) | Disponible |
+| UEs: en celda, bitrate, BLER medio | WebSocket del gNB (`ue_list`) | Datos capturados; falta el cliente con reconexión |
+| Tabla de UEs: RNTI, SNR, BLER, MCS, bajada y subida | WebSocket del gNB | Disponible, salvo el IMSI |
+| Tabla de UEs: IMSI | Ninguna conocida | Sin fuente |
+| Host: CPU, RAM | Prometheus (`node_exporter`) | Disponible |
+| Host: temperatura del SoC, enlace SFP+ | — | Sin comprobar en este equipo; probablemente «No aplica» |
+| Inspección de proceso: PID, hilos, política RT | Prometheus + lectura de `/proc` | Hilos disponibles; PID y política exigen que el backend corra en el equipo |
+| Inspección: E/S de lectura (SDR) | — | No aplica con radio ZeroMQ |
+| Inspección: E/S de escritura | Prometheus | Da 0 aunque el log crece: no sirve tal cual |
+| Comprobaciones: GPS/1PPS, RRU | — | No aplican en este laboratorio |
+| Comprobaciones: latencia N3 (UPF) | — | Sin fuente; habría que medirla |
+| Pie: retención de 24 h | Configuración de Prometheus | Disponible |
+| Ventanas de 15 min, 1 h y 24 h | Prometheus (`query_range`) | Datos disponibles; falta la ruta del histórico |
+
+**Qué falta para que la aplicación funcione con datos reales**, por fases (estimaciones mías, sin medir, para una persona con experiencia y con mi ayuda):
+
+| Fase | Contenido | Estimación |
+|---|---|---|
+| 3 | Fichero de umbrales y evaluador de estados, con pruebas | 1 a 1,5 jornadas |
+| 4 | Recolectores reales: cliente de Prometheus, cliente del WebSocket del gNB con reconexión, acceso a las métricas del core y marcas «No aplica» | 3 a 5 jornadas (la incertidumbre del JSON del gNB está resuelta) |
+| 5 | Tiempo real por WebSocket hacia el navegador, «Forzar sincronización» y ruta de histórico | 1,5 a 2,5 jornadas |
+| 6 | Contenedor, CORS, arranque con un solo comando | 1 a 2 jornadas |
+| Frontend | Conectar las ventanas al histórico, retirar el chip «Datos de ejemplo», revisar tamaños pequeños y accesibilidad | 2 a 4 jornadas |
+
+Un primer hito útil, más corto que todo lo anterior: Fases 3 y 4 parciales con la CPU y la RAM de los procesos, el equipo y la tabla de UEs reales, dejando lo demás como «No aplica» o con datos de ejemplo marcados.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -734,9 +871,9 @@ sequenceDiagram
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
 - Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe`, `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
-- Commits posteriores: `869d741 Añade la pila de monitorización de la Fase 2` y `dfb94a2 Añade el frontend de la pantalla de Salud`.
-- **GitHub:** el remoto es `github.com/borgg16/nemotel` (rama `main`). Está al día hasta `dfb94a2` (frontend de Salud), comprobado el 2026-12-02: quien clone ahora tiene la interfaz, pero **todavía no el kit de arranque**, que sigue sin commit.
-- Sin commit todavía (kit de arranque para módulos): `.github/` (CODEOWNERS, flujo de pruebas y plantilla de pull request), `docs/MODULOS.md`, las plantillas `_plantilla` del backend y del frontend, `backend/app/core/estado.py`, `frontend/js/core/styles.js`, los cambios en `main.py`, `salud/schemas.py`, `main.js`, `registry.js`, `index.html`, `requirements.txt`, tres ficheros de pruebas nuevos o ampliados, `README.md`, `CONTRIBUTING.md`, `frontend/README.md` y este informe.
+- Commits posteriores: `869d741 Añade la pila de monitorización de la Fase 2`, `dfb94a2 Añade el frontend de la pantalla de Salud` y `8b4be7a Añade el kit de arranque para desarrollar módulos en equipo`.
+- **GitHub:** el remoto es `github.com/borgg16/nemotel` (rama `main`). Se comprobó el 2026-12-02 que `main` y `origin/main` coinciden (sin commits por delante), así que el kit y el frontend ya están subidos. No se ha comprobado el resultado de la primera ejecución del flujo de pruebas en la pestaña «Actions» de GitHub.
+- Sin commit todavía (correcciones de la Fase 2 tras la verificación real, sección 4.26): `deploy/compose.monitoring.yml` (etiqueta de `process-exporter`), `deploy/process-exporter/config.yml` (core `5gc` y `mongod`), `deploy/verificar_fase2.sh` (procesos esperados y retención `1d`), `README.md` y este informe.
 
 ## 7. Qué datos pide la pantalla de Salud
 
@@ -772,7 +909,7 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 |---|---|---|
 | 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
 | 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**hecha y probada**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
-| 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` (**en curso: configuración creada, pendiente de arrancar**) | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
+| 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` (**hecha y verificada con el laboratorio real**) | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
 | 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
 | 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
 | 5 | WebSocket de salida, marca de obsolescencia y "Forzar sincronización" | El frontend se actualiza cada segundo y se puede pausar |
@@ -819,11 +956,11 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 
 - [x] **2.1** Fichero de Docker Compose con Prometheus, `node_exporter` y `process-exporter`.
 - [x] **2.2** Configuración de Prometheus (cada 5 s, retención de 24 h).
-- [x] **2.3** Configuración de `process-exporter` con `gnb`, `srsue` y las funciones de red de Open5GS.
+- [x] **2.3** Configuración de `process-exporter` con `gnb`, `srsue`, el core (el padre `5gc` y un grupo por función de red) y `mongod`. Corregida el 2026-12-02: ver el aviso de la sección 4.17.
 - [x] **2.4** Script de verificación, probado con un Prometheus simulado.
-- [ ] **2.5** Comprobar los nombres reales de proceso en el equipo del laboratorio.
-- [ ] **2.6** Arrancar la pila con el laboratorio en marcha y ejecutar el script.
-- [ ] **2.7** Probar a mano las consultas de la tabla de la sección 4.17 en `http://127.0.0.1:9091`.
+- [x] **2.5** Comprobar los nombres reales de proceso en el equipo del laboratorio: `gnb`, `srsue`, `5gc`, `mongod` y las 11 funciones `open5gs-*d` (sección 4.26).
+- [x] **2.6** Arrancar la pila con el laboratorio en marcha y ejecutar el script: infraestructura correcta, código de salida 0.
+- [x] **2.7** Probar las consultas de la tabla de la sección 4.17 contra Prometheus con datos reales: 12 de 13 funcionaron a la primera; la del porcentaje de RAM se corrigió con `on()`.
 
 ### 8.5 Desglose del frontend de Salud
 
@@ -865,7 +1002,7 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5). El kit de arranque para que los compañeros desarrollen los demás módulos está preparado (secciones 4.25 y 8.6).
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está hecha y verificada con el laboratorio real (secciones 4.26 y 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5). El kit de arranque para que los compañeros desarrollen los demás módulos está preparado (secciones 4.25 y 8.6).
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -945,9 +1082,11 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [ ] Crear el repositorio remoto en GitHub y subir `main`.
 - [x] Confirmar que `pytest` pasa y que `/docs` abre (verificado el 2026-12-02: 10 pruebas pasan).
 - [ ] Decidir cómo tratar las sondas que no existen en el laboratorio (propuesta: marca `applicable`, "No aplica").
-- [ ] Averiguar si el JSON del gNB trae el IMSI del UE o solo el RNTI.
-- [ ] Verificar si Open5GS tiene activado el bloque `metrics` en su configuración.
-- [ ] Capturar un mensaje JSON real del gNB (WebSocket `172.19.1.1:8001`) para fijar sus claves.
+- [x] Averiguar si el JSON del gNB trae el IMSI del UE o solo el RNTI: **solo el RNTI**, en decimal (sección 4.27).
+- [x] Verificar si Open5GS tiene activado el bloque `metrics`: sí, en el SMF y en el PCF, pero en direcciones de loopback del contenedor (sección 4.27).
+- [x] Capturar un mensaje JSON real del gNB (WebSocket `172.19.1.1:8001`): capturado el 2026-12-02 y guardado en `backend/tests/fixtures/gnb_ws_muestra.json`.
+- [ ] Decidir de dónde sale el IMSI de cada UE (el gNB no lo informa): otra fuente del core o mostrar solo el RNTI.
+- [ ] Decidir cómo tratar el valor centinela `-99.9` del SNR, que el gNB envía cuando no hay medida: debe ser «sin datos», nunca un SNR.
 - [ ] Definir los umbrales concretos tras observar el sistema sano con carga.
 - [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
 - [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
@@ -971,10 +1110,16 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [ ] Decidir si la URL de Grafana (`frontend/js/config.js`) debe venir de `/api/salud/meta`.
 - [ ] Decidir qué hacer con «Ajustes» y el avatar, que hoy no tienen función.
 - [ ] Contrastar con una herramienta de accesibilidad los dos ajustes de contraste respecto al diseño.
-- [ ] Comprobar los nombres reales de proceso con `ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"` y corregir `process-exporter/config.yml` si hace falta.
-- [ ] Arrancar la pila de monitorización y ejecutar `./deploy/verificar_fase2.sh` con el laboratorio en marcha. Si una imagen no se descarga, revisar las etiquetas de versión.
+- [x] Comprobar con el laboratorio en marcha los nombres reales de proceso: `gnb`, `srsue`, `5gc`, `mongod` y las 11 funciones `open5gs-*d` (sección 4.26).
+- [x] Arrancar la pila de monitorización y ejecutar `./deploy/verificar_fase2.sh` con el laboratorio en marcha: todo `[OK]`, código de salida 0 (sección 4.26).
+- [ ] Hacer commit de las correcciones de la Fase 2 (etiqueta de `process-exporter`, grupos del core `5gc` y `mongod`, script, informe).
+- [ ] La pila de monitorización queda **arrancada** en esta máquina (tres contenedores `nemotel-monitoring-*`, puertos 9091, 9100 y 9256). Para pararla: `docker compose -f deploy/compose.monitoring.yml down`.
+- [ ] Definir el «CPU carga %» del gNB: en el laboratorio el gNB usa unos 1,9 núcleos (≈194 % de un núcleo, ≈12 % de los 16 núcleos del equipo); el diseño muestra un porcentaje único y hay que decidir sobre qué base.
+- [ ] Revisar las «E/S de escritura» del gNB: `process-exporter` informa de 0 B/s aunque `gnb.log` crece (se midieron 16 KB en 1 s); probablemente la escritura pasa por la caché de disco. Habrá que usar otra fuente (por ejemplo, el tamaño del fichero) o aceptarlo.
+- [ ] Decidir qué funciones de red del core se muestran en su tarjeta (CPU y RAM de AMF, SMF, UPF…), ahora que se miden por separado.
 - [ ] Definir el denominador de «RAM residente (%)»: porcentaje de la RAM del equipo o del límite del proceso (el diseño habla de «% del heap asignado»).
-- [ ] Decidir si Open5GS expone métricas propias (`/metrics`, puerto 9090 dentro del contenedor del core) y, si es así, añadirlas como cuarto origen de Prometheus.
+- [ ] Decidir cómo obtener las cifras propias del core (sesiones PDU, UEs registrados), que `process-exporter` no da: las métricas de Open5GS, si se activan.
+- [ ] Decidir cómo hacer llegar las métricas del SMF y del PCF, que solo responden dentro del contenedor del core, a Prometheus o al backend (opciones en la sección 4.27).
 - [x] Valores de ejemplo de la Fase 1.3 decididos: RAM del gNB al 87 % (aviso coherente con los límites 80/90).
 - [ ] Fijar en la Fase 3 si la regla de umbrales usa `>=` o `>` (hoy el mock y su prueba asumen `>=`).
 - [ ] Revisar cuando haya datos reales: el mock tiene 3 UEs, 2 avisos y una sonda RRU sin datos; el laboratorio real tiene 1 UE y no tiene RRU, GPS/1PPS ni SFP+ (marcarlas como «No aplica»).
@@ -1103,4 +1248,24 @@ Se hizo el commit `dfb94a2` con el frontend de la pantalla de Salud.
 - **Corregido durante el trabajo:** tres fallos de las propias comprobaciones (comentarios con rutas de ejemplo tomados por reales y un atributo inexistente en esta versión de FastAPI), más la reserva de altura de la franja de la demo.
 - **Pendiente:** hacer commit del kit y subirlo a GitHub (el frontend ya está subido), activar la protección de `main`, rellenar los responsables, ejecutar por primera vez el flujo de pruebas en GitHub, acordar el servicio compartido de acciones y resolver las preguntas de cada módulo (secciones 8.6 y 11).
 
-**Siguiente paso:** hacer commit del kit y subirlo a GitHub (`git push`) para que los compañeros puedan clonar con él; después, repartir las pestañas y activar la protección de `main` (sección 8.6). La Fase 2 sigue pendiente de arrancarse con el laboratorio en marcha (sección 8.4).
+Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
+
+### 2026-12-02 · Fase 2 verificada con el laboratorio real
+
+- Se montó el laboratorio (core con Docker, gNB y UE con `arm-lab`) y la pila de monitorización, y se ejecutó el script de verificación y las consultas previstas (sección 4.26).
+- **Resultado del script:** infraestructura correcta, los procesos del laboratorio visibles (`gnb`, `srsue`, `5gc`, `mongod` y las funciones del core `open5gs-amfd`, `-smfd` y `-upfd`), código de salida 0.
+- **Consultas:** 12 de 13 funcionaron a la primera; la del porcentaje de RAM se corrigió con `on()`.
+- **Cuatro problemas hallados y corregidos:** etiqueta inexistente de `process-exporter`, falta del grupo del proceso padre `5gc` (con una deducción mía errónea, «el core es un solo proceso», que la prueba real desmintió: el core son el padre `5gc` y 11 procesos hijo), retención informada como `1d` y consulta sin `on()`.
+- **Aplicación:** también se hizo un barrido completo en este equipo (16 rutas, cuatro pestañas, pausa y atajos, sin errores de JavaScript) y una prueba del repositorio clonado en limpio (`66 passed`).
+- **Sin comprobar:** métricas de Open5GS, WebSocket del gNB, tráfico real, histórico y la pila en WSL.
+
+### 2026-12-02 · Datos reales disponibles para cada bloque
+
+- Con el laboratorio en marcha se inspeccionaron el WebSocket del gNB y las métricas del core (sección 4.27).
+- **Capturados mensajes reales del gNB** (tras enviar la suscripción a las métricas) y guardados como muestra de prueba: `backend/tests/fixtures/gnb_ws_muestra.json`, con `test_fixture_gnb.py` (5 pruebas). **Resultado de las pruebas: `71 passed`.**
+- **Hallazgos:** el RNTI viene en decimal (17921 = `0x4601`); no hay IMSI; el SNR sin medida llega como `-99.9`; el BLER hay que calcularlo.
+- **Core:** el SMF y el PCF publican métricas, pero solo dentro del contenedor (loopback); el AMF no.
+- Se elaboró la tabla de qué datos reales hay para cada bloque y el plan de lo que falta.
+- **No se modificó ninguna configuración del laboratorio.** Solo se escuchó el WebSocket (con la orden de suscripción) y se leyeron las métricas del core con `docker exec`.
+
+**Siguiente paso:** hacer commit de las correcciones de la Fase 2 y de la muestra del gNB, y empezar la Fase 3 (umbrales y evaluador de estados); los compañeros pueden empezar con sus módulos (secciones 8.6 y 11).

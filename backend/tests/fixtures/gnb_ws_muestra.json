@@ -1,0 +1,111 @@
+[
+ {
+  "du": {
+   "du_high": {
+    "f1ap": {
+     "connected": true
+    },
+    "mac": {
+     "dl": [
+      {
+       "average_latency_us": 49.146,
+       "cpu_usage_percent": 0.0049146,
+       "max_latency_us": 146.102,
+       "min_latency_us": 24.304,
+       "pci": 1
+      }
+     ]
+    }
+   }
+  },
+  "timestamp": "2026-12-02T01:55:51.029"
+ },
+ {
+  "cells": [
+   {
+    "cell_metrics": {
+     "average_latency": 15,
+     "avg_prach_delay": 0.0,
+     "error_indication_count": 0,
+     "failed_common_dl_pdcch": 0,
+     "failed_common_ul_pdcch": 0,
+     "failed_dl_pdcch": 0,
+     "failed_fallback_uci_allocs": 0,
+     "failed_ul_pdcch": 0,
+     "late_dl_harqs": 0,
+     "late_ul_harqs": 0,
+     "latency_histogram": [
+      996,
+      4,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "max_latency": 62,
+     "msg3_nof_dtx": 0,
+     "msg3_nof_nok": 0,
+     "msg3_nof_ok": 0,
+     "nof_conres_ce_never_acked": 0,
+     "nof_conres_timer_expired": 0,
+     "nof_failed_uci_allocs": 0,
+     "pci": 1,
+     "pucch_tot_rb_usage_avg": 0.10000000149011612,
+     "total_prach_preambles": 0,
+     "two_step_prachs_detected": 0
+    },
+    "ue_list": [
+     {
+      "avg_ce_delay": 0.0,
+      "avg_crc_delay": 0.0,
+      "avg_pucch_harq_delay": 0.0,
+      "avg_pusch_harq_delay": 0.0,
+      "avg_sr_to_pusch_delay": 0.0,
+      "bsr": 0,
+      "cqi": 15,
+      "dl_brate": 0.0,
+      "dl_bs": 0,
+      "dl_mcs": 0,
+      "dl_nof_nok": 0,
+      "dl_nof_ok": 0,
+      "dl_ri": 1.0,
+      "last_phr": 0,
+      "max_ce_delay": 0.0,
+      "max_crc_delay": 0.0,
+      "max_dl_lcid0_flush_delay": 0.0,
+      "max_dl_lcid1_flush_delay": 0.0,
+      "max_pdsch_distance": 0,
+      "max_pucch_harq_delay": 0.0,
+      "max_pusch_distance": 0,
+      "max_pusch_harq_delay": 0.0,
+      "max_sr_to_pusch_delay": 0.0,
+      "nof_pucch_f0f1_invalid_harqs": 0,
+      "nof_pucch_f2f3f4_invalid_csis": 0,
+      "nof_pucch_f2f3f4_invalid_harqs": 0,
+      "nof_pusch_invalid_csis": 0,
+      "nof_pusch_invalid_harqs": 0,
+      "pci": 1,
+      "pucch_snr_db": -99.9000015258789,
+      "pucch_ta_ns": 489.29848617262905,
+      "pusch_rsrp_db": -99.9000015258789,
+      "pusch_ta_ns": 0.0,
+      "rnti": 17921,
+      "srs_ta_ns": 0.0,
+      "ta_ns": 489.29848617262905,
+      "ue": 0,
+      "ul_brate": 0.0,
+      "ul_mcs": 0,
+      "ul_nof_nok": 0,
+      "ul_nof_ok": 0,
+      "ul_ri": 1.0
+     }
+    ]
+   }
+  ],
+  "timestamp": "2026-12-02T01:55:51.029"
+ }
+]

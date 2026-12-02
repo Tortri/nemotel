@@ -2,14 +2,17 @@
 titulo: NEMOTEL · Informe de Salud: backend y frontend
 fecha: 2026-12-02
 tags: [nemotel, backend, fastapi, 5g, salud]
-estado: en curso
+estado: Salud completo (fases 0 a 6); pendiente de reparto de pestañas
 actualizado: 2026-12-02
 ---
 
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado), la Fase 1 (contrato de datos, datos de ejemplo y rutas), la configuración de la Fase 2 y el frontend de la pantalla de Salud (sobre datos de ejemplo): qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (245 pruebas pasan).
+
+> [!info] Estado a 2026-12-02
+> Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
 
 ## 1. Contexto y objetivo
 
@@ -35,8 +38,11 @@ flowchart TD
     C[Open5GS Core] -- /metrics HTTP --> P[Prometheus]
     D[Host y contenedores] -- node_exporter / process-exporter --> P
     P -- consultas PromQL --> B
-    B -- API REST + WebSocket --> F[Frontend]
+    B -- API REST (sondeo cada 1 s) --> F[Frontend]
 ```
+
+> [!note] Cómo quedó en la práctica
+> El frontend consulta `GET /api/salud/snapshot` cada segundo en lugar de recibir un empuje por WebSocket (decisión de la Fase 5, sección 4.28). El core se lee con `docker exec` porque sus métricas solo existen dentro del contenedor.
 
 Ideas clave:
 
@@ -56,7 +62,7 @@ nemotel/
 │  │  ├─ main.py                 ← punto de entrada
 │  │  ├─ core/
 │  │  │  ├─ __init__.py
-│  │  │  ├─ config.py            ← ajustes por variables de entorno
+│  │  │  ├─ config.py            ← ajustes por variables de entorno (fuente, direcciones, umbrales de frescura)
 │  │  │  └─ estado.py            ← los seis estados, comunes a todos los módulos
 │  │  └─ modules/
 │  │     ├─ __init__.py
@@ -65,11 +71,18 @@ nemotel/
 │  │     │  └─ collectors/mock.py
 │  │     └─ salud/
 │  │        ├─ __init__.py
-│  │        ├─ router.py         ← rutas del módulo Salud
-│  │        ├─ schemas.py        ← contrato de datos (Fase 1)
+│  │        ├─ router.py         ← rutas del módulo Salud (elige fuente mock o real)
+│  │        ├─ schemas.py        ← contrato de datos
+│  │        ├─ umbrales.yaml     ← límites de aviso y crítico, sondas «no aplica»
+│  │        ├─ umbrales.py       ← cargador y validación de umbrales
+│  │        ├─ evaluador.py      ← evaluar, peor y recuento de estados
 │  │        └─ collectors/
-│  │           ├─ __init__.py
-│  │           └─ mock.py        ← datos de ejemplo (Fase 1.3)
+│  │           ├─ mock.py        ← datos de ejemplo
+│  │           ├─ real.py        ← monta todos los bloques con datos reales
+│  │           ├─ prometheus.py  ← cliente de consultas PromQL
+│  │           ├─ gnb_ws.py      ← cliente WebSocket del gNB con reconexión
+│  │           ├─ core_metricas.py ← métricas del SMF vía docker exec
+│  │           └─ proceso.py     ← PID, hilos y política desde /proc
 │  └─ tests/
 │     ├─ test_salud_meta.py
 │     ├─ test_salud_schemas.py
@@ -80,6 +93,11 @@ nemotel/
 │     ├─ test_plantilla.py
 │     ├─ test_kit_de_arranque.py
 │     ├─ test_fixture_gnb.py
+│     ├─ test_evaluador.py
+│     ├─ test_real.py
+│     ├─ test_recolectores.py
+│     ├─ test_rutas_salud_real.py
+│     ├─ fakes_salud.py          ← fuentes simuladas para las pruebas
 │     └─ fixtures/gnb_ws_muestra.json   ← mensajes reales del gNB (WebSocket)
 ├─ deploy/                       ← pila de monitorización (Fase 2)
 │  ├─ compose.monitoring.yml
@@ -104,6 +122,9 @@ nemotel/
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
 │  └─ logo/                      ← SVG y componentes React
+├─ scripts/
+│  ├─ arrancar.sh                ← pila de monitorización + API (--mock para datos de ejemplo)
+│  └─ parar.sh                   ← para la pila de monitorización
 ├─ docs/
 │  └─ MODULOS.md                 ← guía para desarrollar un módulo
 ├─ .github/
@@ -112,6 +133,7 @@ nemotel/
 │  └─ workflows/pruebas.yml      ← integración continua: ejecuta pytest
 ├─ README.md
 ├─ CONTRIBUTING.md
+├─ informe.md                    ← este informe
 └─ .gitignore
 ```
 
@@ -119,9 +141,9 @@ nemotel/
 
 ### 4.1 Raíz del repositorio
 
-- **`README.md`**: portada. Qué es NEMOTEL, la tabla de pestañas, la estructura y cómo arrancar y probar el backend.
+- **`README.md`**: portada. Qué es NEMOTEL, la tabla de pestañas, la estructura, el arranque con un solo comando (`scripts/arrancar.sh`) y cómo probar el backend.
 - **`CONTRIBUTING.md`**: normas de equipo. Ramas por funcionalidad, `main` protegida, cómo se organizan los módulos y qué carpetas son compartidas (`core/` y `design/`).
-- **`.gitignore`**: ficheros que git no guarda. Los importantes son `.venv/` (entorno de Python, se regenera), `__pycache__/` (temporales), `.env` (donde irían contraseñas, nunca deben subirse) y `node_modules/` (frontend futuro).
+- **`.gitignore`**: ficheros que git no guarda. Los importantes son `.venv/` (entorno de Python, se regenera), `__pycache__/` (temporales), `.env` (donde irían contraseñas, nunca deben subirse), `node_modules/` y los ficheros locales de asistentes (`.claude/`, `CLAUDE.md`).
 
 ### 4.2 `backend/app/main.py` · el punto de entrada
 
@@ -136,18 +158,32 @@ Hace tres cosas:
 
 ### 4.3 `backend/app/core/config.py` · los ajustes
 
-Una clase `Settings` con cuatro valores y su valor por defecto:
+Una clase `Settings` con estos valores (todos se pueden cambiar sin tocar código):
 
 | Ajuste | Variable de entorno | Por defecto |
 |---|---|---|
+| Nombre del laboratorio | `NEMOTEL_LAB_NAME` | `ARM-LAB` |
 | Nombre del nodo | `NEMOTEL_NODE_NAME` | `lab-arm-edge01` |
 | PLMN | `NEMOTEL_PLMN` | `00101` |
 | Lista de gNB | `NEMOTEL_GNBS` | `gnb0` |
 | Intervalo de telemetría (ms) | `NEMOTEL_TELEMETRY_INTERVAL_MS` | `1000` |
+| Fuente de datos | `NEMOTEL_SOURCE` | `mock` (`real` para el laboratorio; otro valor se rechaza con un mensaje claro) |
+| Dirección de Prometheus | `NEMOTEL_PROMETHEUS_URL` | `http://127.0.0.1:9091` |
+| WebSocket del gNB | `NEMOTEL_GNB_WS_URL` | `ws://172.19.1.1:8001` |
+| Proceso del gNB | `NEMOTEL_GNB_PROCESS` | `gnb` |
+| Frescura máxima de los datos del gNB (s) | `NEMOTEL_GNB_STALE_S` | `5` |
+| Contenedor del core | `NEMOTEL_CORE_CONTAINER` | `open5gs_5gc` |
+| Versión del core / banda | `NEMOTEL_CORE_VERSION`, `NEMOTEL_BAND` | `v2.7.6`, `n3` |
 
-Se pueden cambiar sin tocar código. Por ejemplo, `NEMOTEL_GNBS=gnb0,gnb1` declara dos gNB. La función `get_settings()` devuelve los ajustes leídos.
+Por ejemplo, `NEMOTEL_GNBS=gnb0,gnb1` declara dos gNB y `NEMOTEL_SOURCE=real` activa los datos reales. La función `get_settings()` devuelve los ajustes leídos.
 
-### 4.4 `backend/app/modules/salud/router.py` · el primer módulo
+> [!tip] Validación
+> Un valor de `NEMOTEL_SOURCE` que no sea `mock` o `real` falla al crear los ajustes, con el nombre de la variable y el valor recibido, en lugar de comportarse de forma impredecible.
+
+### 4.4 `backend/app/modules/salud/router.py` · el primer módulo (versión inicial)
+
+> [!note] Ampliado después
+> Esta es la primera versión, con solo `/meta`. El router actual y todas sus rutas están en las secciones 4.15 y 4.28.
 
 - `router = APIRouter()` es el conjunto de rutas del módulo.
 - `class Meta(BaseModel)` describe la forma de la respuesta con **Pydantic**, que valida los datos: si algo no encaja con esa forma, falla en lugar de enviar basura.
@@ -166,13 +202,13 @@ Hay seis y están vacíos a propósito. Indican a Python que esa carpeta es un p
 | `uvicorn` | Servidor que ejecuta la aplicación | Sí |
 | `pydantic` | Validar y describir datos | Sí |
 | `pytest` | Ejecutar las pruebas | Sí |
-| `httpx` | Peticiones web; lo exigen las pruebas y servirá para consultar Prometheus | Indirectamente |
-| `websockets` | Conectar con el gNB y emitir en directo al frontend | No (fases 4-5) |
-| `psutil` | Leer información de procesos del sistema | No (fase 4) |
-| `pyyaml` | Leer el fichero de umbrales | No (fase 3) |
+| `httpx` | Peticiones web; lo exigen las pruebas y consulta Prometheus | Sí |
+| `websockets` | Cliente del WebSocket del gNB | Sí (fase 4) |
+| `psutil` | Leer información de procesos del sistema | Sí (fase 4) |
+| `pyyaml` | Leer el fichero de umbrales | Sí (fase 3) |
 
-> [!warning] Dependencias adelantadas
-> `websockets`, `psutil` y `pyyaml` se incluyeron por adelantado para las fases siguientes. Hoy no se usan.
+> [!note] Dependencias
+> Las tres que se incluyeron por adelantado (`websockets`, `psutil`, `pyyaml`) ya se usan. Debajo hay un marcador para que cada módulo añada las suyas.
 
 ### 4.7 `backend/pytest.ini` y `backend/tests/test_salud_meta.py`
 
@@ -183,10 +219,10 @@ Hay seis y están vacíos a propósito. Indican a Python que esa carpeta es un p
 
 - **`design/stitch/`**: lo descargado de Stitch. `5g_noc_precision_console/DESIGN.md` es la guía visual estricta (colores, tipografías Inter y JetBrains Mono, rejilla de 4 px, radios, estados). Las carpetas por pantalla (`salud_del_sistema`, `logs_de_red`, `seguridad_ue`, `asistente_de_configuraci_n`) contienen el HTML y una captura.
 - **`design/logo/`**: SVG del logo NEMO/NEMOTEL en versión clara y oscura, y componentes React. Su README avisa de que el texto NEMOTEL depende de la fuente Inter.
-- **`frontend/`**: solo un `README` que indica que está pendiente.
+- **`frontend/`**: la interfaz ya está construida (secciones 4.19 a 4.24) y la sirve el propio backend.
 
 > [!note] Incoherencia de marca
-> El diseño de Stitch muestra "5G NOC" y "CORE 5G SA", mientras que el logo es NEMO/NEMOTEL. El frontend usará el logo.
+> El diseño de Stitch muestra "5G NOC" y "CORE 5G SA", mientras que el logo es NEMO/NEMOTEL. El frontend usa el logo.
 
 ### 4.9 `backend/app/modules/salud/schemas.py` · el contrato de datos (Fase 1.1)
 
@@ -227,7 +263,7 @@ class Metrica(BaseModel):
 > - Los seis estados salen del diseño: los cuatro de telemetría (correcto, aviso, grave, crítico) más `nodata` y `na`, que se distinguen a propósito.
 > - `serious` (grave) no sale de un umbral numérico: se asignará a mano en casos como una caída de enlace. Los umbrales solo producirán `warning` y `critical`.
 > - `value` admite número, texto (por ejemplo "Señal fijada (Lock)") o nada.
-> - Pendiente para la Fase 3: algunos umbrales son "por encima de" (uso de RAM) y otros "por debajo de" (espacio libre en disco). El modelo actual todavía no distingue el sentido.
+> - Resuelto en la Fase 3 (sentido «alto» con `>=`, sentido «bajo» con `<=`; ver 4.28). Planteamiento original: algunos umbrales son "por encima de" (uso de RAM) y otros "por debajo de" (espacio libre en disco). El modelo actual todavía no distingue el sentido.
 
 ### 4.10 `backend/tests/test_salud_schemas.py` · pruebas del contrato
 
@@ -300,7 +336,7 @@ TablaUEs                                   ← respuesta de /ues
 
 ### 4.13 `backend/app/modules/salud/collectors/mock.py` · datos de ejemplo (Fase 1.3)
 
-Fuente de datos de ejemplo para desarrollar el frontend sin el laboratorio. Más adelante, en la Fase 4, los recolectores reales ocuparán su lugar en la misma carpeta `collectors/` y devolverán los mismos modelos.
+Fuente de datos de ejemplo para desarrollar el frontend sin el laboratorio. En la Fase 4 los recolectores reales se añadieron en la misma carpeta `collectors/` y devuelven los mismos modelos; esta fuente sigue siendo la predeterminada (`NEMOTEL_SOURCE=mock`).
 
 | Función | Devuelve | Para qué ruta |
 |---|---|---|
@@ -350,12 +386,16 @@ Se amplía el router del módulo Salud con las rutas que sirven los datos de eje
 | `GET /api/salud/overview` | `overview()` | `Overview` | Aviso global y las cuatro tarjetas |
 | `GET /api/salud/process/{nombre}` | `process(nombre)` | `Proceso` | Inspección de un proceso; si no existe, responde `404` con `{"detail": "Proceso '<nombre>' no encontrado"}` |
 | `GET /api/salud/ues` | `ues()` | `TablaUEs` | Tabla de UEs con totales |
-| `GET /api/salud/comprobaciones` | `comprobaciones()` | `TablaComprobaciones` | Las 6 sondas de salud |
+| `GET /api/salud/comprobaciones` | `comprobaciones()` | `TablaComprobaciones` | Las sondas de salud |
+| `GET /api/salud/snapshot?ventana=` | `snapshot()` | `Snapshot` | Todos los bloques de una misma lectura, con `errors` por bloque (añadida en la Fase 4) |
+| `POST /api/salud/sync` | `sync()` | JSON | Descarta lo guardado y vuelve a leer las fuentes (Fase 4) |
+
+`overview` y `snapshot` aceptan `ventana` = `live`, `15m`, `1h` o `24h`; cualquier otro valor responde `422`.
 
 Conceptos que aparecen en el código:
 
 - **`response_model`:** le dice a FastAPI qué forma debe tener la respuesta. FastAPI la valida y la documenta en `/docs`.
-- **`from .collectors import mock as fuente`:** el router no sabe de dónde vienen los datos, solo habla con `fuente`. En la Fase 4 se cambiará esta línea por los recolectores reales, sin tocar las rutas.
+- **`from .collectors import mock as fuente`:** el router no sabe de dónde vienen los datos, solo habla con `fuente`. En la Fase 4 se añadió la fuente real: el router elige `mock` o `real` según `NEMOTEL_SOURCE`, sin cambiar las rutas.
 - **`KeyError` convertido en `404`:** `fuente.proceso()` lanza `KeyError` si el nombre no existe, y el router lo traduce a un error HTTP con un mensaje claro.
 - Se añadió `/comprobaciones`, que no estaba en la lista inicial de rutas, porque la tabla de sondas es un bloque propio de la pantalla.
 
@@ -492,7 +532,7 @@ docker compose -f deploy/compose.monitoring.yml up -d
 
 - Los iconos son SVG escritos a mano en `core/icons.js`: no dependen de ninguna fuente externa. Las tipografías Inter y JetBrains Mono se piden a Google Fonts; sin internet se usan las del sistema.
 - El LED de «En vivo» es un cuadrado de 8 px con esquinas de 2 px, como indica el diseño para los indicadores lógicos.
-- Los controles que todavía no pueden funcionar (ventanas de 15 min, 1 h, 24 h, «Personalizado», «Ajustes», «Detalle físico PHY») están desactivados y lo dicen, en vez de aparentar que hacen algo.
+- Los controles que no pueden funcionar («Ajustes», «Detalle físico PHY») están desactivados (las ventanas de 15 min, 1 h y 24 h se activaron en la Fase 5 y «Personalizado» se eliminó) y lo dicen, en vez de aparentar que hacen algo.
 - Un chip «Datos de ejemplo» aparece en la cabecera mientras algún dato venga de la fuente `mock`, para que nadie confunda los datos de ejemplo con los del laboratorio.
 
 ### 4.21 Qué hace cada fichero del frontend
@@ -580,7 +620,7 @@ flowchart TD
 > - Lector de pantalla y recorrido completo con el teclado.
 > - Comparación píxel a píxel con las capturas del diseño.
 > - Las tipografías Inter y JetBrains Mono (no se confirmó si se cargaron).
-> - Comportamiento con datos reales que cambian cada segundo (con los de ejemplo no hay repintado).
+> - Comportamiento con datos reales que cambian cada segundo: probado después con el laboratorio real (sección 13), salvo la tabla de UEs con tráfico.
 > - No hay pruebas de JavaScript con un ejecutor, porque falta Node.
 
 ### 4.25 Kit de arranque para que los compañeros desarrollen los módulos
@@ -722,7 +762,7 @@ Aparece sola al abrir un pull request. Pide qué cambia y a qué módulo pertene
 > - **El flujo de pruebas no se ha ejecutado nunca en GitHub.** Se validó como YAML y se comprobó su contenido, pero la primera ejecución real es pendiente. Solo entonces aparecerá la comprobación `pytest` entre las que se pueden exigir.
 > - **CODEOWNERS no se ha validado en GitHub.** Se comprobó que todas las rutas existen, pero no que GitHub acepte el formato ni el usuario.
 > - **La protección de `main` no está activada.** Hay que hacerla en GitHub (sección 12 de la guía).
-> - **Un compañero real todavía no ha seguido la guía.** Solo se ha simulado la copia de la plantilla.
+> - **Un compañero real todavía no ha seguido la guía** (sigue pendiente). Solo se ha simulado la copia de la plantilla.
 > - **El servicio de acciones solo es una propuesta.** No existe código; Seguridad UE y Asistente dependen de él.
 > - **El kit está sin commit y sin subir a GitHub.** El commit del frontend (`dfb94a2`) sí está subido.
 
@@ -784,7 +824,7 @@ Hasta aquí la pila de monitorización solo se había comprobado con un Promethe
 - El detalle por función de red del core (SMF, UPF…) **sí** está disponible: cada función es un proceso con su propio grupo. Lo que falta son las cifras de Open5GS (sesiones PDU, UEs registrados), que solo darían sus métricas propias.
 
 > [!warning] Sin comprobar
-> - Las métricas propias de Open5GS (`/metrics`) y el WebSocket del gNB: no se ha mirado ninguno todavía.
+> - Las métricas propias de Open5GS (`/metrics`) y el WebSocket del gNB: se inspeccionaron después (sección 4.27).
 > - El comportamiento con tráfico real (no se ejecutó `iperf3`): el core estaba en reposo.
 > - El histórico: solo había unos minutos de datos, así que no se probaron las ventanas de 15 min, 1 h y 24 h ni la retención efectiva.
 > - La pila en la distro WSL `ARM-Ubuntu` (`pid: host`, el montaje `rslave` y `SYS_PTRACE` allí).
@@ -882,7 +922,7 @@ estado global real, chip «Datos de ejemplo» oculto con fuente real, sin errore
 **Aplazado a propósito:** empuje por WebSocket (el sondeo de 1 s basta hoy y un snapshot único ya garantiza
 coherencia) y contenedor para el backend.
 
-**Pruebas:** 244 pasan. **Sin comprobar todavía:** la tabla de UEs con un UE real conectado al gNB (requiere
+**Pruebas:** 245 pasan. **Sin comprobar todavía:** la tabla de UEs con un UE real conectado al gNB (requiere
 arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 
 **Corregido después:** con el gNB detenido, Prometheus seguía devolviendo 0 para RAM y CPU y salían como «0,0 correcto». Ahora, si el grupo no tiene procesos, esas medidas pasan a «sin datos» y la tarjeta sigue crítica por el proceso detenido (comprobado en vivo; 245 tests).
@@ -892,26 +932,36 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 ```mermaid
 sequenceDiagram
     participant N as Navegador
-    participant U as uvicorn
     participant F as FastAPI
     participant R as salud/router.py
-    participant C as config.py
-    N->>U: GET /api/salud/meta
-    U->>F: entrega la petición
-    F->>R: prefijo /api/salud + ruta /meta
-    R->>C: get_settings()
-    C-->>R: ajustes (variables de entorno o valores por defecto)
-    R-->>F: Meta validado por Pydantic
+    participant C as collectors/real.py
+    participant P as Prometheus
+    participant G as gNB (WebSocket)
+    participant K as Core (docker exec)
+    N->>F: GET /api/salud/snapshot?ventana=15m
+    F->>R: prefijo /api/salud + ruta /snapshot
+    R->>C: construir_todo(ventana)
+    alt lectura guardada hace menos de 1 s
+        C-->>R: la misma lectura
+    else
+        C->>P: consultas PromQL
+        C->>G: última medición recibida
+        C->>K: métricas del SMF (guardadas 5 s)
+        C-->>R: bloques con estados calculados
+    end
+    R-->>F: Snapshot validado por Pydantic
     F-->>N: JSON
 ```
 
+Con `NEMOTEL_SOURCE=mock` el router llama a `collectors/mock.py` en lugar de a `real.py` y el resto del recorrido es el mismo.
+
 ## 6. Estado de git
 
-- Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe`, `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
-- Commits posteriores: `869d741 Añade la pila de monitorización de la Fase 2`, `dfb94a2 Añade el frontend de la pantalla de Salud` y `8b4be7a Añade el kit de arranque para desarrollar módulos en equipo`.
-- **GitHub:** el remoto es `github.com/borgg16/nemotel` (rama `main`). Se comprobó el 2026-12-02 que `main` y `origin/main` coinciden (sin commits por delante), así que el kit y el frontend ya están subidos. No se ha comprobado el resultado de la primera ejecución del flujo de pruebas en la pestaña «Actions» de GitHub.
-- Sin commit todavía (correcciones de la Fase 2 tras la verificación real, sección 4.26): `deploy/compose.monitoring.yml` (etiqueta de `process-exporter`), `deploy/process-exporter/config.yml` (core `5gc` y `mongod`), `deploy/verificar_fase2.sh` (procesos esperados y retención `1d`), `README.md` y este informe.
+- Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`, remoto `github.com/borgg16/nemotel`.
+- Historial (todos con autor `borgg16`): estructura inicial, contrato de datos (`026c529`), modelos y datos de ejemplo, rutas, pila de monitorización (Fase 2), frontend, kit de arranque, correcciones de la Fase 2, **Fase 3** (umbrales y evaluador), **Fase 4** (datos reales), **Fase 5** (frontend con snapshot y ventanas), **Fase 6** (scripts de arranque), corrección del gNB detenido y actualizaciones del informe. Los identificadores de commit cambiaron al reescribir el historial (ver más abajo); consulta `git log --oneline`.
+- **Historial reescrito:** se quitó la línea `Co-Authored-By` de todos los commits. Los commits locales y los de `origin/main` divergen hasta que se haga `git push --force-with-lease origin main`. La rama local `backup-antes-de-reescribir` guarda el historial original y no debe subirse.
+- **Integración continua:** el flujo `pruebas.yml` existe, pero no se ha comprobado su primera ejecución en la pestaña «Actions».
+- Árbol de trabajo limpio salvo este informe mientras se edita.
 
 ## 7. Qué datos pide la pantalla de Salud
 
@@ -931,15 +981,17 @@ El diseño de Stitch define qué necesita mostrar la pantalla. Esa es la lista d
 
 ### 7.1 Diferencias entre el diseño y el laboratorio
 
-El diseño parece pensado para hardware real, y el laboratorio usa radio virtual ZeroMQ sobre WSL:
+El diseño parece pensado para hardware real, y el laboratorio usa radio virtual ZeroMQ sobre WSL. Qué se encontró y cómo se resolvió:
 
-- **No existen hoy:** sincronización GPS/1PPS, sonda RRU, enlace SFP+, temperatura del SoC, y probablemente el segundo gNB (`gnb1`).
-- **Dudoso:** "E/S lectura (SDR)". Con ZeroMQ ese tráfico va por sockets, no por disco.
-- **Sin fuente clara:** el IMSI de cada UE. El JSON del gNB suele traer el RNTI; falta verificar si trae el IMSI.
-- **Textos de ejemplo:** "OAI CU/DU v2024.w12" y "Open5GS v2.7.1" no corresponden al laboratorio (OCUDU y Open5GS v2.7.6).
+- **No existen en el laboratorio:** sincronización GPS/1PPS, sonda RRU y enlace SFP+. Quedan como «No aplica» (`aplica: false` en `umbrales.yaml`, con su motivo) y no cuentan en el estado global.
+- **Sí existe:** la temperatura del SoC (sensor `hwmon`, lectura real de 62–82 °C según la carga), que el diseño daba por incierta.
+- **E/S de lectura (SDR):** con ZeroMQ ese tráfico va por sockets, no por disco; se muestra «No aplica: radio virtual ZeroMQ». La E/S de escritura se muestra como «No fiable» (el log pasa por la caché de disco).
+- **IMSI:** el gNB solo informa el RNTI (en decimal, 17921 = `0x4601`). El IMSI queda vacío en la tabla de UEs.
+- **Versiones:** los textos de ejemplo «OAI CU/DU v2024.w12» y «Open5GS v2.7.1» se sustituyeron por los del laboratorio (OCUDU y Open5GS v2.7.6).
+- **Segundo gNB (`gnb1`):** no existe; la lista de gNB se configura con `NEMOTEL_GNBS`.
 
-> [!tip] Propuesta
-> Cada sonda llevará una marca `applicable` en el YAML. Las que no existan en el laboratorio se muestran como "No aplica" y no cuentan en el estado global. "Sin datos" se reserva para una sonda que debería responder y no lo hace.
+> [!tip] Resuelto
+> Cada sonda lleva una marca `aplica` en el YAML. Lo que no existe en el laboratorio se muestra como «No aplica». «Sin datos» se reserva para una fuente que debería responder y no lo hace.
 
 ## 8. Hoja de ruta del backend de Salud
 
@@ -948,10 +1000,13 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 | 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
 | 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**hecha y probada**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
 | 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` (**hecha y verificada con el laboratorio real**) | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
-| 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
-| 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
-| 5 | WebSocket de salida, marca de obsolescencia y "Forzar sincronización" | El frontend se actualiza cada segundo y se puede pausar |
-| 6 | Contenedor, CORS, arranque en el compose común e integración continua | Todo levanta con un solo comando |
+| 3 | `umbrales.yaml`, evaluador y pruebas (**hecha y probada**) | Pruebas de estado, «peor de» y `nodata`/`na` |
+| 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión, métricas del core (**hecha y probada con el laboratorio real**) | Los valores reales sustituyen a los de ejemplo |
+| 5 | Frontend con un único `snapshot`, ventanas de tiempo y «Sincronizar» (**hecha**). El WebSocket de salida **se aplazó** (basta el sondeo de 1 s) | El frontend se actualiza cada segundo, se puede pausar y cambia de ventana |
+| 6 | Scripts de arranque y parada (**hecha**). El contenedor del backend y CORS **se aplazaron**: el backend corre en el equipo porque lee `/proc` y usa Docker, y la interfaz se sirve desde el mismo origen | Todo levanta con `scripts/arrancar.sh` |
+
+> [!note] Fuera de plan
+> Quedan como mejoras futuras: el empuje por WebSocket (`WS /api/salud/stream`), el backend en contenedor y una ruta de histórico propia (`/series`; hoy la tendencia viaja dentro de `overview` y `snapshot`).
 
 ### 8.1 Forma de cada valor (contrato previsto)
 
@@ -968,16 +1023,16 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 
 Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un dato supera su tiempo máximo sin actualizarse, el backend lo pasa a `nodata` aunque el último valor fuera bueno.
 
-### 8.2 Rutas previstas
+### 8.2 Rutas
 
-- `GET /api/salud/meta`: nodo, PLMN, lista de gNB e intervalo de telemetría (**ya existe**).
-- `GET /api/salud/overview`: aviso global y las cuatro tarjetas (**ya existe, con datos de ejemplo**).
-- `GET /api/salud/process/{nombre}`: inspección de un proceso (**ya existe, con datos de ejemplo**).
-- `GET /api/salud/ues`: tabla de UEs (**ya existe, con datos de ejemplo**).
-- `GET /api/salud/comprobaciones`: tabla de las sondas de salud (**ya existe, con datos de ejemplo**).
-- `GET /api/salud/series`: histórico para sparklines y ventanas de 15 min, 1 h y 24 h.
-- `WS /api/salud/stream`: empuja el estado cada segundo.
-- `POST /api/salud/sync`: el botón "Forzar sincronización".
+- `GET /api/salud/meta`: nodo, PLMN, lista de gNB e intervalo de telemetría.
+- `GET /api/salud/overview?ventana=`: aviso global y las cuatro tarjetas.
+- `GET /api/salud/process/{nombre}`: inspección de un proceso (con la fuente real solo existe el del gNB; otro nombre responde 404).
+- `GET /api/salud/ues`: tabla de UEs.
+- `GET /api/salud/comprobaciones`: tabla de las sondas de salud.
+- `GET /api/salud/snapshot?ventana=`: todo lo anterior en una sola lectura, con `errors` por bloque.
+- `POST /api/salud/sync`: el botón «Sincronizar»; descarta lo guardado y relee el core.
+- *No implementadas (aplazadas):* `GET /api/salud/series` y `WS /api/salud/stream`.
 
 ### 8.3 Desglose de la Fase 1
 
@@ -1007,13 +1062,15 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - [x] Pantalla de Salud: aviso global, cuatro tarjetas, inspección de proceso, comprobaciones, UEs (tabla y gráficas) y pie.
 - [x] Estados: carga, pausa, reconexión, sin conexión, fallo parcial, datos de ejemplo.
 - [x] Pestañas Logs, Seguridad UE y Asistente como vistas «en desarrollo».
-- [ ] Ventanas de tiempo (15 min, 1 h, 24 h): necesitan una ruta de histórico (Fase 4).
-- [ ] Datos reales en lugar de los de ejemplo (Fase 4).
-- [ ] WebSocket y «Forzar sincronización» en el servidor (Fase 5); hoy el botón solo repite la consulta.
+- [x] Ventanas de tiempo (En vivo, 15 min, 1 h, 24 h): activas y conectadas al `snapshot` (Fase 5).
+- [x] Datos reales en lugar de los de ejemplo (Fase 4); el chip «Datos de ejemplo» solo aparece con la fuente `mock`.
+- [x] «Sincronizar» llama a `POST /api/salud/sync` y avisa si falla (Fase 5).
+- [ ] WebSocket en lugar de sondeo (aplazado).
 - [ ] Revisar el aspecto por debajo de 1024 px y en móvil.
 - [ ] Auditoría de accesibilidad con teclado y lector de pantalla.
 - [ ] Comparar con las capturas del diseño y ajustar diferencias.
 - [ ] «Ajustes» y el avatar son marcadores sin función (aún no hay usuarios).
+- [ ] Probar la tabla de UEs con tráfico real (SNR, BLER y bitrate con valores).
 
 ### 8.6 Desglose del kit de arranque para módulos
 
@@ -1027,12 +1084,13 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - [x] Integración continua: `.github/workflows/pruebas.yml`.
 - [x] Plantilla de pull request.
 - [x] Marcador de dependencias por módulo en `requirements.txt`.
-- [x] Pruebas del kit (16 nuevas, `66 passed` en total) y prueba de copia de la plantilla.
-- [x] Subir a GitHub el commit del frontend (`dfb94a2`).
-- [ ] Hacer commit del kit y subirlo a GitHub (`git push`).
+- [x] Pruebas del kit (16 nuevas) y prueba de copia de la plantilla.
+- [x] Commit del frontend y del kit; subidos a GitHub.
+- [ ] Subir el historial reescrito (`git push --force-with-lease origin main`).
 - [ ] Activar la protección de `main` en GitHub.
 - [ ] Rellenar los responsables de cada módulo en `CODEOWNERS`.
 - [ ] Primera ejecución real del flujo de pruebas en GitHub y, entonces, hacerlo obligatorio.
+- [x] Scripts de arranque y parada (`scripts/`).
 - [ ] Acordar el servicio compartido de acciones (propuesta en la sección 10 de la guía).
 - [ ] Resolver las preguntas abiertas de cada módulo (sección 11 de la guía).
 - [ ] Que un compañero real siga la guía y señale lo que falte.
@@ -1040,7 +1098,7 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está hecha y verificada con el laboratorio real (secciones 4.26 y 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5). El kit de arranque para que los compañeros desarrollen los demás módulos está preparado (secciones 4.25 y 8.6).
+> Los pasos 1 a 3 están hechos. Salud está completo (fases 0 a 6, secciones 4.28 y 8). Para trabajar hoy basta el paso 1 y el paso 5.
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -1060,7 +1118,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan 2 pruebas. Después, el servidor:
+Debe indicar que pasan todas las pruebas (245 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1091,9 +1149,23 @@ git remote add origin https://github.com/TU_USUARIO/nemotel.git
 git push -u origin main
 ```
 
-### Paso 4 · Fase 1: el contrato de datos
+### Paso 4 · El contrato de datos (hecho)
 
-Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbrales, marca de tiempo) y los estados posibles. Va primero porque, una vez fijada la forma de los datos, el frontend y el backend se pueden construir en paralelo, y el frontend puede usar datos de ejemplo sin esperar al laboratorio.
+`schemas.py` define cómo es una métrica (valor, unidad, estado, umbrales, marca de tiempo) y los estados posibles. Va primero porque, una vez fijada la forma de los datos, el frontend y el backend se pueden construir en paralelo, y el frontend puede usar datos de ejemplo sin esperar al laboratorio.
+
+### Paso 5 · Arrancar con datos reales
+
+Con el laboratorio en marcha (core con Docker; gNB y UE con `arm-lab`, que piden `sudo`), desde la raíz del repositorio:
+
+```bash
+scripts/arrancar.sh
+```
+
+Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si el puerto 8000 está ocupado, usa `NEMOTEL_PORT=8010 scripts/arrancar.sh`. Para datos de ejemplo sin laboratorio: `scripts/arrancar.sh --mock`. Para parar la pila: `scripts/parar.sh`.
+
+> [!warning] Si la pantalla dice «gNB detenido» con el gNB en marcha
+> `process-exporter` puede no ver procesos que arrancan después de él. Reinícialo: `docker compose -f deploy/compose.monitoring.yml restart process-exporter`.
+
 
 ## 10. Glosario
 
@@ -1117,53 +1189,65 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 
 ## 11. Puntos abiertos
 
-- [ ] Crear el repositorio remoto en GitHub y subir `main`.
-- [x] Confirmar que `pytest` pasa y que `/docs` abre (verificado el 2026-12-02: 10 pruebas pasan).
-- [ ] Decidir cómo tratar las sondas que no existen en el laboratorio (propuesta: marca `applicable`, "No aplica").
-- [x] Averiguar si el JSON del gNB trae el IMSI del UE o solo el RNTI: **solo el RNTI**, en decimal (sección 4.27).
-- [x] Verificar si Open5GS tiene activado el bloque `metrics`: sí, en el SMF y en el PCF, pero en direcciones de loopback del contenedor (sección 4.27).
-- [x] Capturar un mensaje JSON real del gNB (WebSocket `172.19.1.1:8001`): capturado el 2026-12-02 y guardado en `backend/tests/fixtures/gnb_ws_muestra.json`.
-- [ ] Decidir de dónde sale el IMSI de cada UE (el gNB no lo informa): otra fuente del core o mostrar solo el RNTI.
-- [ ] Decidir cómo tratar el valor centinela `-99.9` del SNR, que el gNB envía cuando no hay medida: debe ser «sin datos», nunca un SNR.
-- [ ] Definir los umbrales concretos tras observar el sistema sano con carga.
-- [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
-- [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
-- [x] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas): commit `ff22126`.
-- [x] Hacer commit de la Fase 1.4 (rutas y pruebas): commit `5638e82`.
-- [x] Hacer commit de la Fase 2 (carpeta `deploy/`): commit `869d741`.
-- [x] Hacer commit del frontend de Salud y de los cambios del backend: commit `dfb94a2`.
-- [ ] Hacer commit del kit de arranque para los módulos (sección 4.25).
-- [x] Subir `dfb94a2` (frontend) a GitHub: comprobado, `main` y `origin/main` coinciden.
-- [ ] Subir el kit de arranque a GitHub con `git push` una vez hecho su commit: hasta entonces, quien clone no lo tendrá.
-- [ ] Activar la protección de `main` en GitHub (Settings → Branches): exigir pull request, una aprobación, revisión de los propietarios del código y la comprobación `pytest`.
+### Hecho
+
+- [x] Entorno, `pytest` y `/docs` verificados; 245 pruebas pasan.
+- [x] Repositorio en GitHub y todas las fases de Salud (0 a 6) con su commit.
+- [x] Averiguado que el gNB solo informa el RNTI (en decimal), no el IMSI (sección 4.27).
+- [x] Open5GS publica métricas en el SMF y el PCF, solo dentro del contenedor; se leen con `docker exec` (sección 4.27).
+- [x] Capturados mensajes reales del gNB, guardados en `backend/tests/fixtures/gnb_ws_muestra.json`.
+- [x] Sondas inexistentes en el laboratorio: marca `aplica: false` en `umbrales.yaml` y «No aplica» en pantalla.
+- [x] Valor centinela `-99.9` del SNR: se interpreta como «sin medida» (`null`), nunca como SNR.
+- [x] Umbrales: regla `>=` para sentido alto y `<=` para sentido bajo (SNR), fijada en la Fase 3.
+- [x] «CPU %» del gNB y del core: porcentaje de toda la máquina (con los núcleos equivalentes como nota).
+- [x] «RAM residente %»: porcentaje de la RAM del equipo.
+- [x] Cifras del core (UEs registrados, sesiones PDU): métricas del SMF; con 0 UEs el SMF no publica sesiones y se interpreta como 0.
+- [x] Nombres reales de proceso y pila de monitorización verificadas con el laboratorio (sección 4.26).
+- [x] Ajustes validados al crear `Settings` (un valor de fuente erróneo falla con un mensaje claro).
+- [x] Un gNB detenido muestra RAM y CPU como «sin datos», no como «0,0 correcto».
+- [x] Ventanas de tiempo, sincronización y datos reales en el frontend (Fase 5).
+- [x] Scripts de arranque y parada (Fase 6).
+
+### Pendiente: GitHub y equipo
+
+- [ ] Subir el historial reescrito: `git push --force-with-lease origin main`. Quien ya haya clonado: `git fetch && git reset --hard origin/main`.
+- [ ] Borrar la rama local `backup-antes-de-reescribir` cuando ya no haga falta (no se debe subir).
+- [ ] Activar la protección de `main` en GitHub (Settings → Branches): pull request, una aprobación, revisión de los propietarios del código y la comprobación `pytest`.
 - [ ] Rellenar `.github/CODEOWNERS` con el usuario de GitHub de cada responsable de módulo.
-- [ ] Comprobar la primera ejecución del flujo «Pruebas» en GitHub (nunca se ha ejecutado) y exigirla en la protección de `main`.
+- [ ] Comprobar la primera ejecución del flujo «Pruebas» en la pestaña Actions (nunca se ha visto) y exigirla en la protección de `main`.
 - [ ] Repartir las pestañas: responsable de Logs, Seguridad UE y Asistente (tabla de `docs/MODULOS.md`).
-- [ ] Acordar el servicio compartido de acciones (propuesta en `docs/MODULOS.md`, sección 10) antes de que Seguridad UE y Asistente ejecuten acciones con efecto real.
+- [ ] Acordar el servicio compartido de acciones (`docs/MODULOS.md`, sección 10) antes de que Seguridad UE y Asistente ejecuten acciones con efecto real.
 - [ ] Resolver las preguntas abiertas de cada módulo (`docs/MODULOS.md`, sección 11): origen de los logs, datos de tráfico por UE para el modelo, cómo se bloquea un UE y qué puede tocar el agente.
+- [ ] Que un compañero real siga la guía y señale lo que falte.
 - [ ] Decidir si `requirements.txt` se separa por módulo si los conflictos resultan molestos.
-- [ ] Republicar la demo si cambia la interfaz: el artefacto es una copia anterior al cambio de estilos y sigue funcionando.
-- [ ] Abrir `http://127.0.0.1:8000/` en vuestro navegador y revisar el aspecto, sobre todo las tipografías (Inter y JetBrains Mono necesitan internet; sin ella se usan las del sistema).
-- [ ] Decidir si se instala Node.js para añadir más adelante Vite, TypeScript o pruebas de JavaScript.
+- [ ] Decidir si hay que declarar el uso de herramientas de IA en la memoria o ante el tutor, según la normativa de la universidad.
+
+### Pendiente: Salud
+
+- [ ] Probar la tabla de UEs con tráfico real (SNR, BLER y bitrate con valores): hasta ahora solo se vio un UE sin tráfico.
+- [ ] Averiguar por qué `process-exporter` no vio los procesos que arrancaron después que él (dio «gNB detenido» con el gNB en marcha). Solución provisional: reiniciar ese contenedor.
+- [ ] Decidir de dónde sale el IMSI de cada UE (el gNB no lo informa): otra fuente del core o mostrar solo el RNTI.
+- [ ] Revisar las «E/S de escritura» del gNB (hoy «No fiable»): usar otra fuente, por ejemplo el tamaño del fichero de log.
+- [ ] Decidir qué funciones de red del core se muestran en su tarjeta (CPU y RAM de AMF, SMF, UPF…).
+- [ ] Redefinir los umbrales tras observar el sistema sano con carga; la temperatura del SoC ya dio avisos reales (78–82 °C frente a 75 °C).
+- [ ] Empuje por WebSocket y backend en contenedor (aplazados; ver sección 8).
+- [ ] Ruta de histórico propia (`/series`) si las gráficas la necesitan.
 - [ ] Decidir si la URL de Grafana (`frontend/js/config.js`) debe venir de `/api/salud/meta`.
+
+### Pendiente: frontend y diseño
+
+- [ ] Revisar el aspecto por debajo de 1024 px y en móvil.
+- [ ] Auditoría de accesibilidad con teclado y lector de pantalla; contrastar con una herramienta los dos ajustes de contraste respecto al diseño.
+- [ ] Comparar con las capturas del diseño y ajustar diferencias; revisar tipografías (Inter y JetBrains Mono necesitan internet).
 - [ ] Decidir qué hacer con «Ajustes» y el avatar, que hoy no tienen función.
-- [ ] Contrastar con una herramienta de accesibilidad los dos ajustes de contraste respecto al diseño.
-- [x] Comprobar con el laboratorio en marcha los nombres reales de proceso: `gnb`, `srsue`, `5gc`, `mongod` y las 11 funciones `open5gs-*d` (sección 4.26).
-- [x] Arrancar la pila de monitorización y ejecutar `./deploy/verificar_fase2.sh` con el laboratorio en marcha: todo `[OK]`, código de salida 0 (sección 4.26).
-- [ ] Hacer commit de las correcciones de la Fase 2 (etiqueta de `process-exporter`, grupos del core `5gc` y `mongod`, script, informe).
-- [ ] La pila de monitorización queda **arrancada** en esta máquina (tres contenedores `nemotel-monitoring-*`, puertos 9091, 9100 y 9256). Para pararla: `docker compose -f deploy/compose.monitoring.yml down`.
-- [ ] Definir el «CPU carga %» del gNB: en el laboratorio el gNB usa unos 1,9 núcleos (≈194 % de un núcleo, ≈12 % de los 16 núcleos del equipo); el diseño muestra un porcentaje único y hay que decidir sobre qué base.
-- [ ] Revisar las «E/S de escritura» del gNB: `process-exporter` informa de 0 B/s aunque `gnb.log` crece (se midieron 16 KB en 1 s); probablemente la escritura pasa por la caché de disco. Habrá que usar otra fuente (por ejemplo, el tamaño del fichero) o aceptarlo.
-- [ ] Decidir qué funciones de red del core se muestran en su tarjeta (CPU y RAM de AMF, SMF, UPF…), ahora que se miden por separado.
-- [ ] Definir el denominador de «RAM residente (%)»: porcentaje de la RAM del equipo o del límite del proceso (el diseño habla de «% del heap asignado»).
-- [ ] Decidir cómo obtener las cifras propias del core (sesiones PDU, UEs registrados), que `process-exporter` no da: las métricas de Open5GS, si se activan.
-- [ ] Decidir cómo hacer llegar las métricas del SMF y del PCF, que solo responden dentro del contenedor del core, a Prometheus o al backend (opciones en la sección 4.27).
-- [x] Valores de ejemplo de la Fase 1.3 decididos: RAM del gNB al 87 % (aviso coherente con los límites 80/90).
-- [ ] Fijar en la Fase 3 si la regla de umbrales usa `>=` o `>` (hoy el mock y su prueba asumen `>=`).
-- [ ] Revisar cuando haya datos reales: el mock tiene 3 UEs, 2 avisos y una sonda RRU sin datos; el laboratorio real tiene 1 UE y no tiene RRU, GPS/1PPS ni SFP+ (marcarlas como «No aplica»).
-- [ ] Fase 3: decidir cómo se comparan los umbrales según su sentido ("por encima de" o "por debajo de").
-- [ ] Validar los ajustes al arrancar el servidor, no en cada petición (hoy un valor mal escrito provoca un error 500 en la primera consulta).
-- [ ] Revisar el aviso de obsolescencia de `httpx` en las pruebas si pasa a ser un error en una futura versión de FastAPI.
+- [ ] Decidir si se instala Node.js para añadir más adelante Vite, TypeScript o pruebas de JavaScript.
+- [ ] Republicar la demo si cambia la interfaz: la copia publicada es anterior a las fases 3 a 6 y usa datos de ejemplo.
+
+### Pendiente: mantenimiento
+
+- [ ] La pila de monitorización queda arrancada en esta máquina (contenedores `nemotel-monitoring-*`, puertos 9091, 9100 y 9256). Para pararla: `scripts/parar.sh`.
+- [ ] Revisar el aviso de obsolescencia de `httpx` en las pruebas (`StarletteDeprecationWarning`) si pasa a ser un error en una futura versión.
+- [ ] Guardar una copia de `/openapi.json` y compararla en una prueba, para detectar cambios accidentales del contrato.
 
 ## 12. Notas para la memoria
 

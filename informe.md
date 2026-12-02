@@ -62,10 +62,15 @@ nemotel/
 │  │     └─ salud/
 │  │        ├─ __init__.py
 │  │        ├─ router.py         ← rutas del módulo Salud
-│  │        └─ schemas.py        ← contrato de datos (Fase 1)
+│  │        ├─ schemas.py        ← contrato de datos (Fase 1)
+│  │        └─ collectors/
+│  │           ├─ __init__.py
+│  │           └─ mock.py        ← datos de ejemplo (Fase 1.3)
 │  └─ tests/
 │     ├─ test_salud_meta.py
-│     └─ test_salud_schemas.py
+│     ├─ test_salud_schemas.py
+│     ├─ test_salud_bloques.py
+│     └─ test_salud_mock.py
 ├─ frontend/                     ← vacío (README)
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
@@ -199,6 +204,84 @@ class Metrica(BaseModel):
 | `test_el_valor_admite_numero_texto_o_nada` (×3) | `value` acepta `26.4`, un texto y `None` |
 | `test_umbrales_son_opcionales` | Sin umbrales ni unidad, ambos quedan en `None` |
 
+### 4.11 Modelos de los bloques de la pantalla (Fase 1.2)
+
+Se añaden a `schemas.py` los modelos que corresponden a cada zona de la pantalla de Salud del diseño. Cada uno se apoya en `Metrica`, así que todos comparten la misma forma de valor, estado y origen.
+
+| Modelo | Zona de la pantalla | Contenido principal |
+|---|---|---|
+| `Indicador` | Cualquier celda con una cifra | Una `Metrica` con `id` y `label` («RAM residente», «CPU carga»…) |
+| `Punto` y `Serie` | Mini-gráficas (sparklines) | Título, resumen corto («Estable», «Óptimo») y lista de puntos con fecha y valor |
+| `ResumenGlobal` | Aviso global superior | Estado, titular, detalle, subsistemas evaluados, total y recuento por estado |
+| `Tarjeta` | Las cuatro tarjetas | `id` (`gnb`, `core`, `ues`, `host`), título, subtítulo, estado, indicadores y tendencia opcional |
+| `Overview` | Respuesta de `GET /api/salud/overview` | Fecha, `global_status` y las tarjetas |
+| `Proceso` | Inspección de proceso | Nombre, PID, hilos, política de planificación e indicadores (memoria, E/S, uptime, reinicios) |
+| `Comprobacion` y `TablaComprobaciones` | Tabla de comprobaciones de salud | Filas (un `Indicador` con `detail`), número de sondas y nota |
+| `UEConectado` y `TablaUEs` | Tabla de UEs | RNTI, IMSI opcional, SNR, BLER, MCS, bajada y subida, estado y motivo; totales de tráfico |
+
+> [!note] Decisiones de diseño
+> - `Tarjeta.id` solo admite `gnb`, `core`, `ues` y `host` (tipo `Literal`): un identificador desconocido se rechaza.
+> - El campo del aviso global se llama `global_status` porque `global` es una palabra reservada de Python.
+> - En el recuento (`counts`), los estados se serializan como texto: `{"ok": 12, "warning": 1, "nodata": 1}`.
+> - Los datos que pueden no estar disponibles son opcionales (`imsi`, `pid`, `hilos`, `policy`, `trend`), de modo que su ausencia no rompe la respuesta.
+> - `Comprobacion` hereda de `Indicador`, que a su vez hereda de `Metrica`: una sonda «No aplica» o «Sin datos» usa los estados `na` y `nodata` ya definidos.
+
+### 4.12 `backend/tests/test_salud_bloques.py` · pruebas de los bloques
+
+| Prueba | Qué comprueba |
+|---|---|
+| `test_overview_se_serializa_con_cuatro_tarjetas` | `Overview` produce JSON con las tarjetas `gnb`, `core`, `ues` y `host`, y la serie de tendencia con 3 puntos |
+| `test_el_recuento_global_usa_los_estados_como_texto` | `counts` sale como `{"ok": 12, "warning": 1, "nodata": 1}` |
+| `test_tarjeta_con_id_desconocido_se_rechaza` | Un `id` como `router` da error de validación |
+| `test_indicador_exige_etiqueta` | Un indicador sin `label` se rechaza |
+| `test_punto_sin_valor_se_rechaza` | Un punto de serie sin `value` se rechaza |
+| `test_proceso_admite_datos_que_no_se_pueden_leer` | `pid`, `threads` y `policy` pueden ser `None` |
+| `test_comprobaciones_con_sonda_no_aplicable_y_sin_datos` | Filas con estados `na` y `nodata`, y su `detail` |
+| `test_tabla_de_ues_admite_un_ue_sin_imsi` | Un UE sin IMSI es válido y el RNTI se serializa |
+| `test_ue_con_snr_bajo_lleva_su_motivo` | Un UE en aviso conserva su `reason` |
+
+### 4.13 `backend/app/modules/salud/collectors/mock.py` · datos de ejemplo (Fase 1.3)
+
+Fuente de datos de ejemplo para desarrollar el frontend sin el laboratorio. Más adelante, en la Fase 4, los recolectores reales ocuparán su lugar en la misma carpeta `collectors/` y devolverán los mismos modelos.
+
+| Función | Devuelve | Para qué ruta |
+|---|---|---|
+| `overview(ahora=None)` | `Overview`: aviso global y las cuatro tarjetas con sus tendencias | `GET /api/salud/overview` |
+| `proceso(nombre, ahora=None)` | `Proceso` (solo existe `gnb`; otro nombre lanza `KeyError`) | `GET /api/salud/process/{nombre}` |
+| `comprobaciones(ahora=None)` | `TablaComprobaciones` con 6 sondas | Tabla de comprobaciones |
+| `ues(ahora=None)` | `TablaUEs` con 3 UEs | `GET /api/salud/ues` |
+
+Todas aceptan `ahora` para fijar la fecha en las pruebas. Todos los valores llevan `source="mock"`.
+
+**Ajustes sobre la captura del diseño**, para que los datos sean coherentes entre sí:
+
+- **RAM del gNB al 87 %** (aviso, con límites 80 % y 90 %), en lugar del 91 % de la captura, que con esos límites sería crítico.
+- **Totales calculados a partir de la tabla de UEs.** El bitrate total de bajada sale 47,2 Mb/s (28,9 + 14,1 + 4,2) y el BLER medio 0,63 %. La captura mostraba 84,2 Mb/s y 0,02 %, que no cuadraban con su propia tabla.
+- **Etiquetas del laboratorio:** `OCUDU CU-DU`, Open5GS `v2.7.6`, banda `n3` y `SISO` (la captura decía OAI, n78 y MIMO 2x2).
+- **Recuento global:** 14 subsistemas, con 11 correctos, 2 avisos (RAM del gNB y SNR del UE 4603) y 1 sin datos (sonda RRU). La captura decía «1 Aviso», pero mostraba dos elementos en aviso.
+- La memoria residente del proceso (6,96 GB) no lleva umbrales propios: su estado de aviso viene del porcentaje de RAM, no del valor en GB.
+
+### 4.14 `backend/tests/test_salud_mock.py` · pruebas de coherencia
+
+| Prueba | Qué comprueba |
+|---|---|
+| `test_overview_tiene_las_cuatro_tarjetas_en_orden` | Tarjetas `gnb`, `core`, `ues` y `host` |
+| `test_el_recuento_global_cuadra_con_los_subsistemas_evaluados` | `11 + 2 + 1 = 14 = evaluados = total` |
+| `test_la_ram_del_gnb_es_87_y_coincide_en_todas_las_pantallas` | Tarjeta, tabla de comprobaciones y titular dicen lo mismo |
+| `test_los_estados_con_umbrales_siguen_la_regla_provisional` | Ningún dato de ejemplo contradice su umbral (>= crítico, >= aviso, si no correcto) |
+| `test_los_totales_de_la_tarjeta_salen_de_la_tabla_de_ues` | Bitrate, BLER medio y número de UEs cuadran con la tabla |
+| `test_el_ue_4603_esta_en_aviso_con_su_motivo` | `0x4603` en aviso con «SNR bajo» |
+| `test_comprobaciones_incluyen_una_sonda_sin_datos` | 6 sondas y la RRU en `nodata` sin valor |
+| `test_proceso_gnb_tiene_los_datos_de_inspeccion` | PID 1849, 24 hilos, política y 5 indicadores |
+| `test_un_proceso_desconocido_lanza_keyerror` | Un proceso que no existe da `KeyError` |
+| `test_las_series_acaban_en_la_fecha_indicada` | Las series terminan en `ahora` y están ordenadas en el tiempo |
+| `test_la_tendencia_de_ram_sube_14_puntos` | La tendencia va de 73 a 87 con resumen «+14 pp» |
+| `test_todo_el_mock_viene_marcado_como_mock` | Todos los indicadores tienen `source="mock"` |
+| `test_el_overview_sobrevive_a_ida_y_vuelta_por_json` | Convertir a JSON y volver a validar da el mismo objeto |
+
+> [!tip] Por qué esta prueba de la regla de umbrales
+> Evita que se repita el problema de la captura: un dato de ejemplo que contradice sus propios umbrales. Si alguien cambia el mock y deja un estado incoherente, la prueba falla.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -220,8 +303,8 @@ sequenceDiagram
 ## 6. Estado de git
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
-- Commits locales: `34e3a06 Estructura inicial de NEMOTEL` y `11cf151 Create informe.md`.
-- Sin commit todavía: `schemas.py` y `test_salud_schemas.py` (Fase 1.1) y los cambios de este informe.
+- Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md` y `026c529 Añade contrato de datos de Salud y actualiza el informe`.
+- Sin commit todavía (Fases 1.2 y 1.3): la ampliación de `schemas.py`, `test_salud_bloques.py`, `collectors/mock.py`, `test_salud_mock.py` y los cambios de este informe.
 - Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
 
 ## 7. Qué datos pide la pantalla de Salud
@@ -257,7 +340,7 @@ El diseño parece pensado para hardware real, y el laboratorio usa radio virtual
 | Fase | Qué se hace | Cómo se comprueba |
 |---|---|---|
 | 0 | Herramientas y esqueleto del repositorio (**hecho y probado**) | `uvicorn` arranca, `/docs` abre y `pytest` pasa |
-| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**en curso: paso 1.1 hecho**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
+| 1 | Contrato de datos (`schemas.py`) y fuente `mock` con los números de la captura (**en curso: pasos 1.1 a 1.3 hechos**) | `curl` devuelve el JSON de ejemplo; el frontend puede empezar |
 | 2 | Prometheus con retención de 24 h, `node_exporter` y `process-exporter` | Los objetivos aparecen en verde y la consulta de CPU del gNB devuelve datos |
 | 3 | `thresholds.yaml`, evaluador y pruebas | Pruebas de estado, "peor de" y `nodata`/`na` |
 | 4 | Recolectores reales: PromQL por tarjeta, lectura de `/proc`, cliente del WebSocket del gNB con reconexión | Los valores reales sustituyen a los de ejemplo |
@@ -292,15 +375,15 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 ### 8.3 Desglose de la Fase 1
 
 - [x] **1.1** Estados y modelo de una métrica (`Estado`, `Umbrales`, `Metrica`).
-- [ ] **1.2** Modelos de cada bloque de la pantalla: tarjetas (gNB, Core, UEs, Host), inspección de proceso, tabla de comprobaciones y tabla de UEs.
-- [ ] **1.3** Fuente de datos de ejemplo (`mock`) con los números de la captura.
+- [x] **1.2** Modelos de cada bloque de la pantalla: tarjetas (gNB, Core, UEs, Host), inspección de proceso, tabla de comprobaciones y tabla de UEs.
+- [x] **1.3** Fuente de datos de ejemplo (`mock`) con los números de la captura.
 - [ ] **1.4** Rutas `overview`, `process` y `ues`.
 - [ ] **1.5** Pruebas que fijan el contrato de cada ruta.
 
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 está en curso: ya está el paso 1.1 de la Fase 1.
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 está en curso: ya están los pasos 1.1, 1.2 y 1.3 de la Fase 1.
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -385,7 +468,11 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [ ] Capturar un mensaje JSON real del gNB (WebSocket `172.19.1.1:8001`) para fijar sus claves.
 - [ ] Definir los umbrales concretos tras observar el sistema sano con carga.
 - [ ] Instalar Node.js (necesario para el frontend y para validar la paleta de colores).
-- [ ] Hacer commit del contrato (Fase 1.1) y de este informe.
+- [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
+- [ ] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas).
+- [x] Valores de ejemplo de la Fase 1.3 decididos: RAM del gNB al 87 % (aviso coherente con los límites 80/90).
+- [ ] Fijar en la Fase 3 si la regla de umbrales usa `>=` o `>` (hoy el mock y su prueba asumen `>=`).
+- [ ] Revisar cuando haya datos reales: el mock tiene 3 UEs, 2 avisos y una sonda RRU sin datos; el laboratorio real tiene 1 UE y no tiene RRU, GPS/1PPS ni SFP+ (marcarlas como «No aplica»).
 - [ ] Fase 3: decidir cómo se comparan los umbrales según su sentido ("por encima de" o "por debajo de").
 - [ ] Validar los ajustes al arrancar el servidor, no en cada petición (hoy un valor mal escrito provoca un error 500 en la primera consulta).
 - [ ] Revisar el aviso de obsolescencia de `httpx` en las pruebas si pasa a ser un error en una futura versión de FastAPI.
@@ -436,4 +523,31 @@ La configuración por variables de entorno llega hasta la respuesta de la API.
 > - El valor `91` (entero) se devuelve como `91.0`: Pydantic lo convierte a decimal porque el campo admite `float | str | None`. Para el frontend es equivalente, pero conviene saberlo.
 > - Si no se indican umbrales, la respuesta los devuelve como `null`, no los omite.
 
-**Siguiente paso:** 1.2, los modelos de cada bloque de la pantalla de Salud.
+Se hizo el commit `026c529` con el contrato y el informe.
+
+### 2026-12-02 · Fase 1.2: modelos de los bloques
+
+- Ampliado `schemas.py` con `Indicador`, `Punto`, `Serie`, `ResumenGlobal`, `Tarjeta`, `Overview`, `Proceso`, `Comprobacion`, `TablaComprobaciones`, `UEConectado` y `TablaUEs` (sección 4.11).
+- Creado `test_salud_bloques.py` con 9 pruebas (sección 4.12).
+- **Resultado de las pruebas:** `19 passed` (2 de la Fase 0, 8 del contrato y 9 de los bloques), con el aviso de `httpx` ya descrito.
+
+> [!warning] Incoherencia en los datos de ejemplo del diseño
+> En la captura de Stitch, «Uso de memoria gNB» marca 91 % con umbrales A: 80 % y C: 90 %, y aun así aparece en estado «Aviso» (y el titular dice «Aviso crítico»). Con esos umbrales, 91 % superaría el límite crítico. Los datos de ejemplo de la Fase 1.3 deben decidirse con una regla coherente.
+
+**Decisión tomada:** usar 87 % de RAM en los datos de ejemplo, para que el estado «Aviso» sea coherente con los límites 80/90.
+
+### 2026-12-02 · Fase 1.3: fuente de datos de ejemplo
+
+- Creados `collectors/mock.py` y `test_salud_mock.py` (secciones 4.13 y 4.14).
+- **Resultado de las pruebas:** `32 passed` (19 anteriores y 13 nuevas), con el aviso de `httpx` ya descrito.
+- Los totales y promedios del mock se calculan a partir de la tabla de UEs, de modo que los números del diseño cuadran entre sí.
+
+> [!warning] Más incoherencias detectadas en los datos de la captura de Stitch
+> - Bitrate total de la tarjeta de UEs: 84,2 Mb/s, mientras que su propia tabla suma 47,2 Mb/s de bajada.
+> - BLER medio: 0,02 %, mientras que los BLER de la tabla (0,0, 0,1 y 1,8) dan 0,63 %.
+> - RAM del gNB: 7,28 GB en la tarjeta frente a 7,24 GB en la inspección de proceso.
+> - «1 Aviso» en el resumen, pero dos elementos en aviso (la RAM del gNB y el UE 4603).
+>
+> Los datos de ejemplo son coherentes; la captura no debe tomarse como fuente de números.
+
+**Siguiente paso:** 1.4, las rutas `overview`, `process` y `ues`, que servirán estos datos.

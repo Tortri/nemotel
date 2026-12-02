@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -27,3 +28,103 @@ class Metrica(BaseModel):
     thresholds: Umbrales | None = None
     ts: datetime
     source: str
+
+
+# --- Bloques de la pantalla de Salud (Fase 1.2) ---
+
+
+class Indicador(Metrica):
+    """Una métrica con nombre: lo que pinta una celda de la pantalla."""
+
+    id: str
+    label: str
+
+
+class Punto(BaseModel):
+    ts: datetime
+    value: float
+
+
+class Serie(BaseModel):
+    """Datos de una mini-gráfica (sparkline)."""
+
+    title: str
+    summary: str | None = None  # p. ej. "Estable", "Óptimo"
+    points: list[Punto]
+
+
+class ResumenGlobal(BaseModel):
+    """Aviso global de la parte superior: estado, motivo y recuento de subsistemas."""
+
+    state: Estado
+    headline: str
+    detail: str | None = None
+    evaluated: int
+    total: int
+    counts: dict[Estado, int]
+
+
+class Tarjeta(BaseModel):
+    """Una de las cuatro tarjetas: gNB, Core, UEs y Host."""
+
+    id: Literal["gnb", "core", "ues", "host"]
+    title: str
+    subtitle: str | None = None
+    state: Estado
+    indicators: list[Indicador]
+    trend: Serie | None = None
+
+
+class Overview(BaseModel):
+    """Respuesta de GET /api/salud/overview."""
+
+    ts: datetime
+    global_status: ResumenGlobal
+    cards: list[Tarjeta]
+
+
+class Proceso(BaseModel):
+    """Inspección de un proceso (p. ej. gnb). Respuesta de GET /api/salud/process/{nombre}."""
+
+    name: str
+    pid: int | None = None
+    threads: int | None = None
+    policy: str | None = None  # p. ej. "SCHED_FIFO (prioridad 98)"
+    indicators: list[Indicador]
+
+
+class Comprobacion(Indicador):
+    """Una fila de la tabla de comprobaciones de salud."""
+
+    detail: str | None = None
+
+
+class TablaComprobaciones(BaseModel):
+    probes: int
+    rows: list[Comprobacion]
+    note: str | None = None
+
+
+class UEConectado(BaseModel):
+    """Una fila de la tabla de UEs. El IMSI es opcional: puede no estar disponible."""
+
+    ue_id: int
+    rnti: str
+    imsi: str | None = None
+    snr_db: float
+    bler_pct: float
+    mcs: int
+    dl_mbps: float
+    ul_mbps: float
+    state: Estado
+    reason: str | None = None
+
+
+class TablaUEs(BaseModel):
+    """Respuesta de GET /api/salud/ues."""
+
+    band: str | None = None
+    mimo: str | None = None
+    ues: list[UEConectado]
+    total_dl_mbps: float
+    total_ul_mbps: float

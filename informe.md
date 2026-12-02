@@ -849,6 +849,45 @@ Con el laboratorio en marcha (2026-12-02) se inspeccionaron las tres fuentes de 
 
 Un primer hito útil, más corto que todo lo anterior: Fases 3 y 4 parciales con la CPU y la RAM de los procesos, el equipo y la tabla de UEs reales, dejando lo demás como «No aplica» o con datos de ejemplo marcados.
 
+### 4.28 Fases 3 a 6: del dato real a la pantalla
+
+**Fase 3 · umbrales y evaluador (commit `5153dd1`).** Los límites de aviso y crítico viven en
+`backend/app/modules/salud/umbrales.yaml` (RAM, CPU, disco y temperatura del host, RAM/CPU del gNB y del core,
+SNR y BLER por UE). Un cargador valida el fichero y falla con un mensaje claro si algo no cuadra. El evaluador
+(`evaluador.py`) son funciones puras: `evaluar(valor, límites)`, `peor(estados)` y `recuento(estados)`.
+Reglas: sentido «alto» compara con `>=` y sentido «bajo» (SNR) con `<=`; el orden de gravedad es
+`na < ok < nodata < warning < serious < critical`, de modo que **«sin datos» nunca cuenta como «correcto»** y
+lo «no aplicable» (GPS 1PPS, RRU, N3/UPF, con su motivo en el YAML) no entra en el recuento.
+
+**Fase 4 · datos reales (commit `b4c6489`).** `collectors/real.py` monta cada lectura con cuatro fuentes:
+Prometheus (host, procesos), WebSocket del gNB (UEs, tráfico, SNR, BLER), métricas del SMF leídas con
+`docker exec` (UEs registrados y sesiones PDU) y `/proc` con psutil (PID, hilos, política de planificación).
+Todos los bloques de una respuesta salen de **una misma lectura**, guardada 1 s (`_CACHE`, por ventana).
+Decisiones: IMSI queda vacío (el gNB no lo ofrece); la CPU del gNB y del core se expresa como % de toda la
+máquina; Prometheus caído no significa gNB parado (se distinguen); un UE inactivo no es un fallo.
+Hallazgo corregido: con 0 UEs el SMF no publica la serie de sesiones; se interpreta como 0, no como «sin datos»
+(comprobado en vivo: `sesiones_pdu = 0.0`, estado correcto). La temperatura real del SoC llegó a 71 °C.
+Nuevas rutas: `GET /api/salud/snapshot?ventana=live|15m|1h|24h` y `POST /api/salud/sync`; el fallo de un bloque
+se reporta en `errors` sin tumbar el resto.
+
+**Fase 5 · frontend (commit `e91c35c`).** La pantalla pide un único `snapshot` por segundo con la ventana del
+store; los botones En vivo / 15 min / 1 h / 24 h están activos y refrescan al cambiar; «Sincronizar» hace POST
+a `/sync` y avisa si falla; la tabla de UEs muestra «—» cuando no hay medida (antes `null` se pintaba como 0,0).
+Se eliminó el botón deshabilitado «Personalizado…» (no existía backend para él). Verificado en el navegador:
+estado global real, chip «Datos de ejemplo» oculto con fuente real, sin errores de consola.
+
+**Fase 6 · arranque.** `scripts/arrancar.sh` (con `--mock`) levanta la pila de monitorización y la API;
+`scripts/parar.sh` la detiene. El backend corre en el equipo y no en contenedor porque necesita `/proc` y Docker.
+
+**Aplazado a propósito:** empuje por WebSocket (el sondeo de 1 s basta hoy y un snapshot único ya garantiza
+coherencia) y contenedor para el backend.
+
+**Pruebas:** 244 pasan. **Sin comprobar todavía:** la tabla de UEs con un UE real conectado al gNB (requiere
+arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
+
+**Observación pendiente:** con el gNB detenido, sus indicadores de RAM/CPU salen como `0,0 correcto` y la tarjeta
+es crítica por el proceso detenido; convendría mostrarlos como «sin datos».
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1269,3 +1308,9 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **No se modificó ninguna configuración del laboratorio.** Solo se escuchó el WebSocket (con la orden de suscripción) y se leyeron las métricas del core con `docker exec`.
 
 **Siguiente paso:** hacer commit de las correcciones de la Fase 2 y de la muestra del gNB, y empezar la Fase 3 (umbrales y evaluador de estados); los compañeros pueden empezar con sus módulos (secciones 8.6 y 11).
+
+### 2026-12-02 · Fases 3 a 6 completadas
+
+- Umbrales y evaluador (5153dd1), datos reales (b4c6489), frontend con snapshot y ventanas (e91c35c) y scripts de arranque (46e74a1). Detalle en la sección 4.28.
+- **Pruebas:** 244 pasan. Verificado en vivo con el core y la pila; falta probar con gNB y UE reales (necesitan `sudo` del usuario).
+- **Pendiente del usuario:** subir los commits a GitHub (`git push`), activar la protección de `main`, rellenar CODEOWNERS.

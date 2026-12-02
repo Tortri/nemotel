@@ -885,8 +885,7 @@ coherencia) y contenedor para el backend.
 **Pruebas:** 244 pasan. **Sin comprobar todavía:** la tabla de UEs con un UE real conectado al gNB (requiere
 arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 
-**Observación pendiente:** con el gNB detenido, sus indicadores de RAM/CPU salen como `0,0 correcto` y la tarjeta
-es crítica por el proceso detenido; convendría mostrarlos como «sin datos».
+**Corregido después:** con el gNB detenido, Prometheus seguía devolviendo 0 para RAM y CPU y salían como «0,0 correcto». Ahora, si el grupo no tiene procesos, esas medidas pasan a «sin datos» y la tarjeta sigue crítica por el proceso detenido (comprobado en vivo; 245 tests).
 
 ## 5. Cómo viaja una petición
 

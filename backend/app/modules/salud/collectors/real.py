@@ -225,6 +225,9 @@ def _leer_prometheus(f: Fuentes, minutos: int) -> Medidas:
         m.gnb_hilos = lector.v(Q_GNB_HILOS)
         m.gnb_uptime = lector.v(Q_GNB_UPTIME)
         m.gnb_reinicios = lector.v(Q_GNB_REINICIOS)
+        if m.gnb_procs == 0:
+            # Proceso detenido: no tiene RAM ni CPU que medir. Un 0 «correcto» engañaría (sin datos ≠ correcto)
+            m.gnb_ram_bytes = m.gnb_cpu_nucleos = m.gnb_hilos = None
         m.core_cpu_nucleos = lector.v(Q_CORE_CPU_NUCLEOS)
         m.core_ram_bytes = lector.v(Q_CORE_RAM_BYTES)
         m.core_funciones = lector.v(Q_CORE_FUNCIONES)

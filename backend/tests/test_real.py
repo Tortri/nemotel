@@ -104,6 +104,15 @@ def test_un_gnb_detenido_es_critico():
     assert r.overview.global_status.headline == "Proceso gnb: Detenido"
 
 
+def test_un_gnb_detenido_no_muestra_ram_ni_cpu_como_correctas():
+    # Prometheus puede seguir devolviendo 0 para un grupo sin procesos: ese 0 no es una medida
+    r = construir(fuentes(prom=PrometheusFalso(Q_GNB_PROCS=0.0, Q_GNB_RAM_BYTES=0.0, Q_GNB_CPU_NUCLEOS=0.0)))
+    indicadores = {i.id: i for i in tarjeta(r, "gnb").indicators}
+    assert indicadores["ram"].state is Estado.nodata and indicadores["cpu"].state is Estado.nodata
+    assert fila(r, "ram_gnb").state is Estado.nodata and fila(r, "cpu_gnb").state is Estado.nodata
+    assert tarjeta(r, "gnb").state is Estado.critical  # sigue crítico por el proceso detenido
+
+
 def test_un_gnb_en_marcha_muestra_su_uptime():
     assert fila(construir(), "proceso_gnb").value == "Activo (1 min 36 s)"
 

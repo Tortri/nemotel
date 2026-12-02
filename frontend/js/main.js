@@ -1,0 +1,55 @@
+// Arranque de la interfaz: tema, barra lateral, cabecera, atajos y enrutado por módulos.
+// Cada módulo se carga solo cuando se visita su pestaña (import dinámico).
+
+import { clear } from "./core/dom.js";
+import { store } from "./core/store.js";
+import { initTheme } from "./core/theme.js";
+import { MODULES } from "./modules/registry.js";
+import { stateMessage } from "./shared/state-message.js";
+import { mountHeader } from "./shell/header.js";
+import { mountSidebar } from "./shell/sidebar.js";
+import { initShortcuts } from "./shell/shortcuts.js";
+import { toast } from "./shell/toast.js";
+
+const outlet = document.getElementById("contenido");
+let current = null;
+let navigationToken = 0;
+
+function go(id) {
+  location.hash = id;
+}
+
+async function navigate() {
+  const token = ++navigationToken;
+  const id = location.hash.slice(1) || MODULES[0].id;
+  const entry = MODULES.find((m) => m.id === id) ?? MODULES[0];
+
+  current?.unmount?.();
+  current = null;
+  clear(outlet);
+  store.set({ activeModule: entry.id });
+  document.title = `${entry.title} · NEMOTEL`;
+
+  try {
+    const module = (await entry.loader()).default;
+    if (token !== navigationToken) return; // el usuario ya se fue a otra pestaña
+    current = module.mount(outlet, { store, toast }) ?? null;
+  } catch (error) {
+    console.error(error);
+    outlet.append(
+      stateMessage({
+        icon: "x-circle",
+        title: `No se pudo cargar el módulo ${entry.title}`,
+        detail: `${error.message}. Recarga la página; si persiste, revisa la consola del navegador.`,
+        action: { label: "Reintentar", onClick: navigate },
+      }),
+    );
+  }
+}
+
+initTheme();
+mountSidebar(document.getElementById("sidebar"));
+initShortcuts({ modules: MODULES, go });
+mountHeader(document.getElementById("header"));
+window.addEventListener("hashchange", navigate);
+navigate();

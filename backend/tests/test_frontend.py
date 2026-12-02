@@ -1,0 +1,84 @@
+import re
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.main import FRONTEND_DIR, app
+
+client = TestClient(app)
+
+JS_DIR = FRONTEND_DIR / "js"
+
+
+def test_la_raiz_sirve_la_interfaz():
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "NEMOTEL" in r.text
+
+
+def test_los_ficheros_estaticos_se_sirven_con_su_tipo():
+    for ruta, tipo in [
+        ("/js/main.js", "javascript"),
+        ("/css/tokens.css", "css"),
+        ("/assets/nemotel-lockup-dark.svg", "svg"),
+    ]:
+        r = client.get(ruta)
+        assert r.status_code == 200, ruta
+        assert tipo in r.headers["content-type"], ruta
+
+
+def test_la_api_y_la_documentacion_siguen_funcionando_con_la_interfaz_montada():
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/salud/meta").status_code == 200
+
+
+def test_una_ruta_de_api_inexistente_responde_404_en_json():
+    r = client.get("/api/logs/prueba")
+    assert r.status_code == 404
+    assert r.json() == {"detail": "Ruta de API no encontrada"}
+
+
+def test_un_fichero_que_no_existe_responde_404():
+    assert client.get("/no-existe.js").status_code == 404
+
+
+# --- Comprobaciones estáticas del código de la interfaz (no hay compilador que las haga) ---
+
+IMPORT = re.compile(r"""(?:from\s+|import\()\s*["'](\.{1,2}/[^"']+)["']""")
+
+
+def test_todos_los_import_de_la_interfaz_apuntan_a_un_fichero_que_existe():
+    ficheros = list(JS_DIR.rglob("*.js"))
+    assert len(ficheros) > 20
+    rotos = []
+    for fichero in ficheros:
+        for destino in IMPORT.findall(fichero.read_text(encoding="utf-8")):
+            if not (fichero.parent / destino).resolve().is_file():
+                rotos.append(f"{fichero.relative_to(JS_DIR)} → {destino}")
+    assert rotos == []
+
+
+def test_cada_modulo_del_registro_tiene_su_index():
+    registro = (JS_DIR / "modules" / "registry.js").read_text(encoding="utf-8")
+    ids = re.findall(r'id:\s*"([^"]+)"', registro)
+    assert ids == ["salud", "logs", "seguridad-ue", "asistente"]
+    for id_ in ids:
+        assert (JS_DIR / "modules" / id_ / "index.js").is_file(), id_
+
+
+HTML_PELIGROSO = re.compile(r"\.(?:inner|outer)HTML\b|insertAdjacentHTML|document\.write")
+
+
+def test_la_interfaz_no_inserta_html_con_datos():
+    # Todo texto entra con textContent o nodos de texto. Solo icons.js asigna
+    # innerHTML, y con las constantes SVG que lleva dentro.
+    permitidos = {Path("core/icons.js")}
+    usan = {
+        f.relative_to(JS_DIR)
+        for f in JS_DIR.rglob("*.js")
+        if HTML_PELIGROSO.search(f.read_text(encoding="utf-8"))
+    }
+    assert usan <= permitidos, usan - permitidos

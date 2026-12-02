@@ -90,6 +90,13 @@ def test_proceso_gnb_tiene_los_datos_de_inspeccion():
     }
 
 
+def test_los_indicadores_del_proceso_llevan_nota():
+    notas = {i.id: i.note for i in mock.proceso("gnb", AHORA).indicators}
+    assert notas["mem_residente"] == "87 % del heap asignado"
+    assert notas["uptime"] == "0 reinicios fortuitos"
+    assert notas["reinicios"] is None
+
+
 def test_un_proceso_desconocido_lanza_keyerror():
     with pytest.raises(KeyError):
         mock.proceso("no-existe", AHORA)

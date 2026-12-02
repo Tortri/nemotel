@@ -15,7 +15,7 @@ Unifica cuatro módulos, cada uno en su pestaña:
 ```
 nemotel/
 ├─ backend/        API en FastAPI. Un paquete por módulo en app/modules/
-├─ frontend/       Interfaz (pendiente)
+├─ frontend/       Interfaz web de Salud (HTML, CSS y JavaScript sin compilar)
 ├─ deploy/         Pila de monitorización: Prometheus y exporters (Fase 2)
 ├─ design/         Referencia visual: DESIGN.md, pantallas y logo
 ├─ CONTRIBUTING.md Cómo colaborar (ramas, módulos, convenciones)
@@ -34,6 +34,7 @@ uvicorn app.main:app --reload
 
 - Documentación interactiva de la API: <http://127.0.0.1:8000/docs>
 - Comprobación de vida: <http://127.0.0.1:8000/api/health>
+- **Interfaz de NEMOTEL: <http://127.0.0.1:8000/>** (el mismo servidor sirve la API y la interfaz; no hace falta Node)
 
 ## Probar
 

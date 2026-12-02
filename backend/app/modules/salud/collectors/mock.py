@@ -34,11 +34,11 @@ def _ahora(ahora: datetime | None) -> datetime:
     return ahora or datetime.now(timezone.utc)
 
 
-def _ind(ahora, id, label, value, unit=None, state=Estado.ok, warn=None, crit=None):
+def _ind(ahora, id, label, value, unit=None, state=Estado.ok, warn=None, crit=None, note=None):
     umbrales = Umbrales(warn=warn, crit=crit) if (warn is not None or crit is not None) else None
     return Indicador(
         id=id, label=label, value=value, unit=unit, state=state,
-        thresholds=umbrales, ts=ahora, source=FUENTE,
+        thresholds=umbrales, ts=ahora, source=FUENTE, note=note,
     )
 
 
@@ -113,10 +113,10 @@ def proceso(nombre: str, ahora: datetime | None = None) -> Proceso:
         threads=24,
         policy="SCHED_FIFO (prioridad 98)",
         indicators=[
-            _ind(t, "mem_residente", "Memoria residente", 6.96, "GB", Estado.warning),
-            _ind(t, "io_lectura", "E/S lectura (SDR)", 118.4, "MB/s"),
-            _ind(t, "io_escritura", "E/S escritura (PCAP)", 2.10, "MB/s"),
-            _ind(t, "uptime", "Uptime continuo", "14h 22m 18s"),
+            _ind(t, "mem_residente", "Memoria residente", 6.96, "GB", Estado.warning, note="87 % del heap asignado"),
+            _ind(t, "io_lectura", "E/S lectura (SDR)", 118.4, "MB/s", note="Sin pérdida IQ"),
+            _ind(t, "io_escritura", "E/S escritura (PCAP)", 2.10, "MB/s", note="Flujo circular /tmp"),
+            _ind(t, "uptime", "Uptime continuo", "14h 22m 18s", note="0 reinicios fortuitos"),
             _ind(t, "reinicios", "Reinicios fortuitos", 0),
         ],
     )

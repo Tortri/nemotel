@@ -22,10 +22,18 @@ git fetch origin && git merge origin/main
 - Prefijo de la API por módulo: `/api/<nombre>/...`.
 - Las pruebas de cada módulo van en `backend/tests/`.
 
+## Módulos del frontend
+
+- Cada pestaña es una carpeta en `frontend/js/modules/<id>/` con un `index.js` que exporta por defecto
+  `{ mount(container, { store, toast }) → { unmount() } }`.
+- Para añadir una pestaña solo se toca una línea de `frontend/js/modules/registry.js`.
+- Los módulos hablan con la cabecera y la barra lateral a través del `store`, nunca directamente.
+- El detalle está en `frontend/README.md`.
+
 ## Zonas compartidas
 
-`backend/app/core/` y `design/` los toca solo quien mantiene la base. Si necesitáis algo ahí,
-abrid una issue.
+`backend/app/core/`, `frontend/js/core/`, `frontend/js/shared/`, `frontend/js/shell/`, `frontend/css/` y
+`design/` los toca solo quien mantiene la base. Si necesitáis algo ahí, abrid una issue.
 
 ## Convenciones
 

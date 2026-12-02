@@ -129,3 +129,12 @@ def test_ue_con_snr_bajo_lleva_su_motivo():
     )
     assert ue.state is Estado.warning
     assert ue.reason == "SNR bajo"
+
+
+def test_el_indicador_admite_una_nota_opcional():
+    sin_nota = ind("cpu", "CPU", 10, "%")
+    con_nota = Indicador(
+        id="io", label="E/S", value=1, state=Estado.ok, ts=AHORA, source="x", note="Sin pérdida IQ"
+    )
+    assert sin_nota.note is None
+    assert con_nota.model_dump(mode="json")["note"] == "Sin pérdida IQ"

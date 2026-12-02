@@ -38,6 +38,7 @@ class Indicador(Metrica):
 
     id: str
     label: str
+    note: str | None = None  # línea de apoyo bajo la cifra, p. ej. «Sin pérdida IQ»
 
 
 class Punto(BaseModel):

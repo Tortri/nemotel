@@ -1,0 +1,257 @@
+/* Pantalla de Salud. */
+
+.salud {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.salud__crumbs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font: 400 12px/16px var(--font-mono);
+}
+
+.crumbs__sep {
+  color: var(--text-3);
+}
+
+.crumbs__current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.crumbs__tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Aviso global */
+.banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.banner__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.banner__detail {
+  color: var(--text-2);
+}
+
+.banner__counts {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Las cuatro tarjetas */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.entity-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.entity-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--entity, var(--c-host));
+}
+
+.entity-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.entity-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 16px/24px var(--font-sans);
+}
+
+.entity-card__sub {
+  margin-top: -8px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.featured {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.featured__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.trend {
+  margin-top: auto;
+  padding: 8px 12px;
+  border-radius: var(--r-ctl);
+  background: var(--tile);
+}
+
+.trend__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trend__sum {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.spark {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--entity, var(--c-host));
+}
+
+/* Inspección de proceso */
+.process__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.process__tiles .tile {
+  padding: 12px 16px;
+}
+
+/* Comprobaciones y UEs */
+.bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+.snr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 80px;
+}
+
+.snr .bar {
+  flex: 1;
+  min-width: 32px;
+}
+
+.ue-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ue-chart {
+  padding: 12px;
+  border-radius: var(--r-ctl);
+  background: var(--tile);
+}
+
+.ue-chart--warning { background: color-mix(in srgb, var(--st-warning) 10%, transparent); }
+
+.ue-chart__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ue-chart__row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ue-chart__row .mono:last-child {
+  text-align: right;
+}
+
+.note-box {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--r-ctl);
+  background: var(--tile);
+  color: var(--text-2);
+}
+
+.note-box .icon {
+  margin-top: 2px;
+}
+
+.footer-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1279px) {
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .process__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bottom { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+
+@media (max-width: 767px) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .process__tiles { grid-template-columns: minmax(0, 1fr); }
+}

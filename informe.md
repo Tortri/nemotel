@@ -1,15 +1,15 @@
 ---
-titulo: NEMOTEL · Informe del backend de Salud (Fases 0 y 1)
+titulo: NEMOTEL · Informe de Salud: backend y frontend
 fecha: 2026-12-02
 tags: [nemotel, backend, fastapi, 5g, salud]
 estado: en curso
 actualizado: 2026-12-02
 ---
 
-# NEMOTEL · Informe del backend de Salud (Fases 0 y 1)
+# NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado) y la Fase 1 (contrato de datos, datos de ejemplo y rutas): qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). Este informe explica el esqueleto del backend creado en la Fase 0 (ya probado), la Fase 1 (contrato de datos, datos de ejemplo y rutas), la configuración de la Fase 2 y el frontend de la pantalla de Salud (sobre datos de ejemplo): qué contiene cada carpeta y cada fichero, cómo se conecta todo, qué falta por hacer y cuáles son los siguientes pasos. La sección 13 recoge el registro de avance con las pruebas realizadas.
 
 ## 1. Contexto y objetivo
 
@@ -71,13 +71,27 @@ nemotel/
 │     ├─ test_salud_schemas.py
 │     ├─ test_salud_bloques.py
 │     ├─ test_salud_mock.py
-│     └─ test_salud_rutas.py
+│     ├─ test_salud_rutas.py
+│     └─ test_frontend.py
 ├─ deploy/                       ← pila de monitorización (Fase 2)
 │  ├─ compose.monitoring.yml
 │  ├─ prometheus/prometheus.yml
 │  ├─ process-exporter/config.yml
 │  └─ verificar_fase2.sh
-├─ frontend/                     ← vacío (README)
+├─ frontend/                     ← interfaz web (HTML, CSS y JavaScript sin compilar)
+│  ├─ index.html
+│  ├─ css/                       ← tokens, base, shell, components, salud
+│  ├─ assets/                    ← logotipo NEMO / NEMOTEL
+│  └─ js/
+│     ├─ main.js                 ← arranque y enrutado por módulos
+│     ├─ config.js
+│     ├─ core/                   ← api, stream, store, dom, iconos, formato, estados, tema
+│     ├─ shared/                 ← componentes comunes (barra, panel, controles…)
+│     ├─ shell/                  ← cabecera, barra lateral, atajos, avisos
+│     └─ modules/
+│        ├─ registry.js          ← lista de pestañas
+│        ├─ salud/               ← pantalla de Salud (implementada)
+│        └─ logs/ seguridad-ue/ asistente/   ← vistas «en desarrollo»
 ├─ design/                       ← referencia visual
 │  ├─ stitch/                    ← DESIGN.md y las 4 pantallas
 │  └─ logo/                      ← SVG y componentes React
@@ -423,6 +437,123 @@ docker compose -f deploy/compose.monitoring.yml up -d
 > [!note] Alcance de la prueba
 > El simulador solo comprueba que el script interpreta bien las respuestas de la API de Prometheus. No demuestra que los exporters vean vuestros procesos.
 
+### 4.19 Cambios del backend para poder servir la interfaz
+
+| Cambio | Para qué |
+|---|---|
+| `Meta` gana `lab_name` («ARM-LAB») y `version` | La cabecera y la barra lateral los muestran sin escribirlos a mano en el frontend |
+| `Indicador` gana `note` (opcional) | El diseño pone una línea de apoyo bajo algunas cifras («Sin pérdida IQ», «0 reinicios fortuitos») |
+| `main.py` sirve la carpeta `frontend/` desde `/` | La interfaz y la API comparten servidor: no hace falta CORS ni Node, basta con `uvicorn` |
+| Ruta comodín `/api/{ruta}` que responde 404 en JSON | Un error de la API sigue siendo JSON y no el texto de error de la interfaz |
+| `APP_VERSION` en `config.py` | Una sola fuente para la versión |
+
+`/docs` y `/openapi.json` no cambian: las rutas de la API se registran antes de montar la interfaz.
+
+### 4.20 Frontend de Salud: decisiones de partida
+
+**Sin compilador ni Node.** La interfaz es HTML, CSS y JavaScript con módulos ES nativos, y la sirve el propio backend. Motivos: Node no está instalado en el equipo, no añade dependencias, se puede explicar entera y se prueba abriendo el navegador. Contrapartida: no hay TypeScript, ni empaquetado, ni pruebas de JavaScript con un ejecutor; si el proyecto crece se puede migrar a Vite sin cambiar la estructura de carpetas.
+
+**Diseño estricto.** `css/tokens.css` reproduce las variables de `DESIGN.md` (superficies, tintas, colores de entidad y de estado, radios) con tema oscuro por defecto y claro opcional. Reglas aplicadas: rejilla de 4 px, cero sombras y degradados, bordes de 1 px, insignias de estado con icono y texto, cifras tabulares, tipografía Inter y JetBrains Mono, tablas de filas de 36 px y cabeceras de 32 px.
+
+**Dos ajustes de contraste respecto al diseño**, para cumplir WCAG AA en texto pequeño:
+
+- En el tema claro, el texto atenuado usa `#6b6a65` en lugar de `#898781` (el original da 3,5:1).
+- El texto de los estados usa versiones más oscuras en el tema claro y un rojo más claro en el oscuro. Los rellenos, bordes e iconos de estado son exactamente los del diseño.
+
+**Otras decisiones:**
+
+- Los iconos son SVG escritos a mano en `core/icons.js`: no dependen de ninguna fuente externa. Las tipografías Inter y JetBrains Mono se piden a Google Fonts; sin internet se usan las del sistema.
+- El LED de «En vivo» es un cuadrado de 8 px con esquinas de 2 px, como indica el diseño para los indicadores lógicos.
+- Los controles que todavía no pueden funcionar (ventanas de 15 min, 1 h, 24 h, «Personalizado», «Ajustes», «Detalle físico PHY») están desactivados y lo dicen, en vez de aparentar que hacen algo.
+- Un chip «Datos de ejemplo» aparece en la cabecera mientras algún dato venga de la fuente `mock`, para que nadie confunda los datos de ejemplo con los del laboratorio.
+
+### 4.21 Qué hace cada fichero del frontend
+
+| Fichero | Función |
+|---|---|
+| `index.html` | Esqueleto: barra lateral, cabecera, zona de contenido y enlace «Saltar al contenido» |
+| `js/main.js` | Arranca todo y carga cada módulo cuando se visita su pestaña (`#salud`, `#logs`…) |
+| `js/config.js` | Ajustes: dirección de la API, URL de Grafana, retención de 24 h, proceso a inspeccionar |
+| `js/core/api.js` | Único fichero que conoce las rutas de la API; traduce los fallos a mensajes comprensibles |
+| `js/core/stream.js` | Decide cuándo se piden datos (cada segundo), gestiona pausa, reintentos y estados de conexión |
+| `js/core/store.js` | Tablón común: el módulo publica y la cabecera y la barra lateral leen; solo avisa de lo que cambia |
+| `js/core/dom.js` | Construye el DOM con `textContent`: ningún dato de la API puede inyectar HTML |
+| `js/core/icons.js` | Los iconos SVG |
+| `js/core/format.js` | Números con coma decimal, unidades con espacio fino, «hace 2 s», fechas UTC |
+| `js/core/status.js` | Los seis estados del contrato y la insignia (icono + texto) |
+| `js/core/theme.js` | Tema claro/oscuro guardado en el navegador |
+| `js/shared/` | Barra de progreso con marcas de umbral, cabecera de panel, mensajes de estado, selector de gNB y botón de pausa |
+| `js/shell/header.js` | Cabecera de tres filas: marca y aviso global, pestañas, filtros |
+| `js/shell/sidebar.js` | Logotipo, topología con el estado de cada entidad y datos del equipo |
+| `js/shell/shortcuts.js` | Atajos: Espacio (pausa), `g` + letra (cambiar de pestaña), `?` (ayuda) |
+| `js/modules/registry.js` | Lista de pestañas: una línea por módulo |
+| `js/modules/salud/index.js` | Orquesta la pantalla: pide datos, los pinta y publica en el store |
+| `js/modules/salud/*.js` | `banner`, `cards`, `sparkline`, `process`, `checks`, `ues` y `footer`: cada uno dibuja un bloque |
+
+### 4.22 Cómo se conecta todo: el ciclo de un segundo
+
+```mermaid
+flowchart TD
+    API["API /api/salud/..."] -->|fetch cada 1 s| STREAM[core/stream.js]
+    STREAM -->|evento data| SALUD[modules/salud/index.js]
+    SALUD -->|pinta| VISTA["banner, cards, process, checks, ues"]
+    SALUD -->|publica aviso, topología, conexión, meta| STORE[core/store.js]
+    STORE --> HEADER[shell/header.js]
+    STORE --> SIDEBAR[shell/sidebar.js]
+    HEADER -->|pausa, gNB, tema| STORE
+    STORE -->|paused| SALUD
+```
+
+1. `stream.js` llama a `load()` del módulo Salud, que pide a la API `meta`, `overview`, `ues`, `comprobaciones` y `process/gnb` a la vez. Solo `overview` es imprescindible: si otra falla, solo esa sección muestra un error.
+2. Con la respuesta, el módulo calcula una huella de los datos sin las marcas de tiempo. Si no cambió nada, no repinta (así no parpadea ni se pierde el foco).
+3. Si cambió, redibuja los bloques y publica en el store el aviso global, la topología, si hay datos de ejemplo y la hora de la última respuesta.
+4. La cabecera y la barra lateral, suscritas al store, actualizan solo lo que cambió.
+5. Si el usuario pulsa Espacio o un botón de pausa, el cambio va al store y el módulo detiene el `Stream`. «Forzar sincronización» pide los datos al instante.
+6. Al cambiar de pestaña, `unmount()` detiene el `Stream` y las suscripciones.
+
+### 4.23 Cómo reacciona la interfaz según la situación
+
+| Situación | Qué se ve |
+|---|---|
+| Primera carga | Cuatro esqueletos de tarjeta (solo la primera vez) |
+| Funcionando | LED verde «En vivo», «Actualizado hace N s», aviso global con el peor estado |
+| Pausa (Espacio o botón) | LED ámbar «Pausado»; la cuenta atrás dice «PAUSADO»; ambos botones cambian a «Reanudar» |
+| Fallo puntual de la API | «Reconectando…» y el contenido se atenúa, conservando lo último recibido |
+| 3 fallos seguidos | Aviso gris «Sin conexión · la API no responde» (nunca un verde o un aviso heredado) y se oculta «Actualizado» |
+| Nunca llegaron datos | En lugar de esqueletos eternos, un mensaje que dice qué pasa, cómo arrancar el servidor y un botón «Reintentar» |
+| Falla una sola sección | Esa sección muestra «No se pudo cargar…» y el resto sigue funcionando |
+| Estado desconocido que envíe la API | Se trata como «Sin datos», nunca como «Correcto» |
+| Sonda sin valor y sin datos | La fila muestra «Inaccesible» con insignia «Sin datos» |
+| Sin UEs conectados | Mensaje «No hay UEs conectados en la celda» con qué esperar |
+
+### 4.24 Pruebas del frontend y qué no está comprobado
+
+**Pruebas automáticas** (`backend/tests/test_frontend.py`, sin Node): la interfaz se sirve con su tipo de fichero; `/docs`, `/openapi.json` y la API siguen funcionando; una ruta `/api/...` inexistente da 404 en JSON; todos los `import` de la interfaz apuntan a ficheros que existen (sustituye a un compilador); cada módulo del registro tiene su `index.js`; y ningún fichero inserta HTML con datos (solo `icons.js` asigna `innerHTML`, con constantes). **Resultado: `50 passed`** en toda la batería.
+
+**Comprobado a mano en el navegador integrado** (ventana de 1255×678, sin errores en la consola):
+
+| Comprobación | Resultado |
+|---|---|
+| Cuatro tarjetas con los mismos datos que devuelve la API | Correcto |
+| Aviso global, recuento «14/14 subsistemas · 2 Avisos · 1 Sin datos» y hora UTC del último dato | Correcto |
+| Baldosas del proceso, tabla de comprobaciones y tabla de UEs | Correctas |
+| Vista «Gráficas» de UEs, con cada barra descrita para lectores de pantalla | Correcta |
+| Pausa con la tecla Espacio y con los botones; cuenta atrás «PAUSADO»; reanudar | Correcto |
+| Tema claro: cambia, se guarda y cambia el logotipo | Correcto |
+| Cambio a `#logs` (vista «en desarrollo») y vuelta a `#salud` | Correcto |
+| Parada del servidor: aviso gris «Sin conexión», contenido atenuado | Correcto |
+
+**Fallos encontrados y corregidos durante las pruebas:** la mini-gráfica del Core exageraba una variación de 2 puntos con un zigzag que contradecía la etiqueta «Estable» (ahora la escala nunca es menor que el 25 % del valor medio); los nombres de la barra lateral se cortaban con «…» (ahora se parten en dos líneas); la insignia del UE 4603 mostraba solo «SNR bajo» sin la palabra del estado (ahora «Aviso · SNR bajo»); y una prueba daba un falso positivo por la palabra «innerHTML» en un comentario.
+
+> [!warning] Sin comprobar
+> - Firefox, Safari y otros navegadores.
+> - Anchos por debajo de 1024 px y móvil (el CSS está escrito, pero no se ha visto).
+> - Lector de pantalla y recorrido completo con el teclado.
+> - Comparación píxel a píxel con las capturas del diseño.
+> - Las tipografías Inter y JetBrains Mono (no se confirmó si se cargaron).
+> - Comportamiento con datos reales que cambian cada segundo (con los de ejemplo no hay repintado).
+> - No hay pruebas de JavaScript con un ejecutor, porque falta Node.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -445,7 +576,8 @@ sequenceDiagram
 
 - Repositorio local en `~/Documentos/GitHub/nemotel`, rama `main`.
 - Commits locales: `34e3a06 Estructura inicial de NEMOTEL`, `11cf151 Create informe.md`, `026c529 Añade contrato de datos de Salud y actualiza el informe` `ff22126 Añade modelos de la pantalla de Salud y datos de ejemplo` y `5638e82 Añade las rutas de Salud con datos de ejemplo`.
-- Sin commit todavía (Fase 2): la carpeta `deploy/`, las líneas nuevas del `README.md` y los cambios de este informe.
+- Commit posterior: `869d741 Añade la pila de monitorización de la Fase 2`.
+- Sin commit todavía (frontend de Salud): la carpeta `frontend/` completa, los cambios del backend (`Meta`, `Indicador.note`, servir la interfaz, ruta comodín 404), `test_frontend.py`, el `README.md`, el `CONTRIBUTING.md` y este informe.
 - Pendiente de confirmar: que el repositorio remoto en GitHub esté creado y que `main` esté subida (la herramienta `gh` no estaba instalada, así que se hace desde la web).
 
 ## 7. Qué datos pide la pantalla de Salud
@@ -535,10 +667,25 @@ Estados posibles: `ok`, `warning`, `serious`, `critical`, `nodata` y `na`. Si un
 - [ ] **2.6** Arrancar la pila con el laboratorio en marcha y ejecutar el script.
 - [ ] **2.7** Probar a mano las consultas de la tabla de la sección 4.17 en `http://127.0.0.1:9091`.
 
+### 8.5 Desglose del frontend de Salud
+
+- [x] Estructura, tokens del diseño y temas oscuro/claro.
+- [x] Cabecera de tres filas, pestañas, filtros, barra lateral, atajos de teclado y avisos.
+- [x] Pantalla de Salud: aviso global, cuatro tarjetas, inspección de proceso, comprobaciones, UEs (tabla y gráficas) y pie.
+- [x] Estados: carga, pausa, reconexión, sin conexión, fallo parcial, datos de ejemplo.
+- [x] Pestañas Logs, Seguridad UE y Asistente como vistas «en desarrollo».
+- [ ] Ventanas de tiempo (15 min, 1 h, 24 h): necesitan una ruta de histórico (Fase 4).
+- [ ] Datos reales en lugar de los de ejemplo (Fase 4).
+- [ ] WebSocket y «Forzar sincronización» en el servidor (Fase 5); hoy el botón solo repite la consulta.
+- [ ] Revisar el aspecto por debajo de 1024 px y en móvil.
+- [ ] Auditoría de accesibilidad con teclado y lector de pantalla.
+- [ ] Comparar con las capturas del diseño y ajustar diferencias.
+- [ ] «Ajustes» y el avatar son marcadores sin función (aún no hay usuarios).
+
 ## 9. Pasos
 
 > [!note] Estado
-> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4).
+> Los pasos 1 y 2 están hechos y verificados (ver sección 13). El paso 4 (Fase 1) está completo: contrato, modelos, datos de ejemplo, rutas y pruebas. La Fase 2 está en curso: la configuración está creada y falta arrancarla y verificarla con el laboratorio (sección 8.4). El frontend de Salud está construido sobre los datos de ejemplo (sección 8.5).
 
 ### Paso 1 · Arrancar y probar lo que hay
 
@@ -626,7 +773,13 @@ Escribir `schemas.py`: define cómo es una métrica (valor, unidad, estado, umbr
 - [x] Hacer commit del contrato (Fase 1.1) y de este informe (commit `026c529`).
 - [x] Hacer commit de las Fases 1.2 y 1.3 (modelos, datos de ejemplo y pruebas): commit `ff22126`.
 - [x] Hacer commit de la Fase 1.4 (rutas y pruebas): commit `5638e82`.
-- [ ] Hacer commit de la Fase 2 (carpeta `deploy/`).
+- [x] Hacer commit de la Fase 2 (carpeta `deploy/`): commit `869d741`.
+- [ ] Hacer commit del frontend de Salud y de los cambios del backend.
+- [ ] Abrir `http://127.0.0.1:8000/` en vuestro navegador y revisar el aspecto, sobre todo las tipografías (Inter y JetBrains Mono necesitan internet; sin ella se usan las del sistema).
+- [ ] Decidir si se instala Node.js para añadir más adelante Vite, TypeScript o pruebas de JavaScript.
+- [ ] Decidir si la URL de Grafana (`frontend/js/config.js`) debe venir de `/api/salud/meta`.
+- [ ] Decidir qué hacer con «Ajustes» y el avatar, que hoy no tienen función.
+- [ ] Contrastar con una herramienta de accesibilidad los dos ajustes de contraste respecto al diseño.
 - [ ] Comprobar los nombres reales de proceso con `ps -eo comm | sort -u | grep -E "gnb|srsue|open5gs"` y corregir `process-exporter/config.yml` si hace falta.
 - [ ] Arrancar la pila de monitorización y ejecutar `./deploy/verificar_fase2.sh` con el laboratorio en marcha. Si una imagen no se descarga, revisar las etiquetas de versión.
 - [ ] Definir el denominador de «RAM residente (%)»: porcentaje de la RAM del equipo o del límite del proceso (el diseño habla de «% del heap asignado»).
@@ -732,4 +885,15 @@ Se hizo el commit `5638e82` con las rutas y sus pruebas.
 - **Script probado con un Prometheus simulado:** en buen estado termina con todo `[OK]` y tres `[AVISO]` (código 0); en mal estado da tres `[FALLO]` (código 1); sin Prometheus da un `[FALLO]` claro (código 1).
 - **Pendiente:** arrancar los contenedores reales, comprobar los nombres de proceso del laboratorio y probar las consultas con datos reales.
 
-**Siguiente paso:** puntos 2.5 a 2.7 del desglose de la Fase 2 (sección 8.4), que requieren el laboratorio en marcha.
+Se hizo el commit `869d741` con la pila de monitorización.
+
+### 2026-12-02 · Frontend de Salud (sobre datos de ejemplo)
+
+- Construido el frontend completo de la pantalla de Salud, con tokens del diseño, cabecera, barra lateral, atajos y todos los bloques (secciones 4.19 a 4.24).
+- Ampliado el backend: `Meta` con `lab_name` y `version`, `Indicador.note`, servir la interfaz desde `/` y ruta comodín 404 en JSON.
+- **Resultado de las pruebas:** `50 passed` (40 anteriores, 2 sobre la nota de los indicadores y 8 de la interfaz; además se ampliaron las comprobaciones de `meta`), con el aviso de `httpx` ya descrito.
+- **Comprobado en el navegador integrado:** renderizado fiel a la API, vista de gráficas, pausa por teclado y botones, tema claro, cambio de pestaña y estado sin conexión.
+- **Fallos hallados y corregidos:** mini-gráfica engañosa, nombres cortados en la barra lateral, insignia sin la palabra del estado y falso positivo en una prueba.
+- **Sin comprobar:** otros navegadores, anchos pequeños, lector de pantalla, recorrido con teclado y comparación píxel a píxel con el diseño.
+
+**Siguiente paso:** puntos 2.5 a 2.7 del desglose de la Fase 2 (sección 8.4), que requieren el laboratorio en marcha, y revisar el frontend en vuestro navegador (sección 8.5).

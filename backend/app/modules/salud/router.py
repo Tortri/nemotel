@@ -15,20 +15,24 @@ router = APIRouter()
 
 
 class Meta(BaseModel):
+    lab_name: str
     node_name: str
     plmn: str
     gnbs: list[str]
     telemetry_interval_ms: int
+    version: str
 
 
 @router.get("/meta", response_model=Meta)
 def meta() -> Meta:
     s = get_settings()
     return Meta(
+        lab_name=s.lab_name,
         node_name=s.node_name,
         plmn=s.plmn,
         gnbs=s.gnbs,
         telemetry_interval_ms=s.telemetry_interval_ms,
+        version=s.version,
     )
 
 

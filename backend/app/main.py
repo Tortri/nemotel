@@ -6,12 +6,19 @@ y lo monta bajo /api/<nombre>. Añadir un módulo no exige editar este fichero.
 
 import importlib
 import pkgutil
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 
 from . import modules
+from .core.config import APP_VERSION
 
-app = FastAPI(title="NEMOTEL API", version="0.1.0")
+# Carpeta de la interfaz (nemotel/frontend). Se sirve desde la raíz, así que la
+# interfaz y la API comparten origen y no hace falta configurar CORS.
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+
+app = FastAPI(title="NEMOTEL API", version=APP_VERSION)
 
 
 @app.get("/api/health", tags=["core"])
@@ -34,3 +41,20 @@ def _montar_modulos() -> None:
 
 
 _montar_modulos()
+
+
+# Cualquier ruta /api/... que ningún módulo reconozca responde 404 en JSON.
+# Va antes de montar la interfaz para que esta no devuelva un 404 en texto plano.
+@app.api_route(
+    "/api/{ruta:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    include_in_schema=False,
+)
+def api_no_encontrada(ruta: str) -> None:
+    raise HTTPException(status_code=404, detail="Ruta de API no encontrada")
+
+
+# La interfaz se monta la última: lo que no sea /api, /docs o /openapi.json
+# se busca como fichero estático (index.html en la raíz).
+if FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

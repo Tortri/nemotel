@@ -16,6 +16,8 @@ acciones sobre el UE (limitar, bloquear, liberar), todo con historial.
 | `collectors/registros_ue.py` | Intentos de registro leídos de `ue.log` (patrones del portal de Edison) |
 | `collectors/real.py` | Junta lo anterior en la fuente real (`NEMOTEL_SOURCE=real`) |
 | `historial.py` | SQLite: registros del UE, eventos (auditoría) y UEs bloqueados |
+| `archivo.py` | Sesiones guardadas por `lab.sh` (solo lectura): sus registros pasan al historial y sus ficheros se leen desde la pantalla |
+| `lab.sh` | Arranca, para y consulta todo el laboratorio, y guarda los logs de cada sesión |
 | `laboratorio.py` | Control del laboratorio, simulador y acciones; solo con sudo y el control activado |
 | `ajustes.py` | Rutas y opciones (`NEMOTEL_*`) |
 | `datos/` | La base de datos del historial (no se sube al repositorio) |
@@ -48,6 +50,28 @@ así que apunta a vuestra carpeta personal y no a la de root.
 | `NEMOTEL_OCUDU_DOCKER` | `~/ocudu/docker`, `~/Downloads/ocudu/docker` o `~/Descargas/ocudu/docker` | Para `docker compose up -d 5gc` |
 | `NEMOTEL_GNB_BIN`, `NEMOTEL_SRSUE_BIN` | `gnb`, `srsue` | Ejecutables, si `sudo which gnb srsue` no los encuentra |
 | `NEMOTEL_SEGURIDAD_DB` | `datos/seguridad_ue.db` | Base de datos del historial |
+| `NEMOTEL_LAB_ARCHIVO` | `$NEMOTEL_LAB_DIR/Logs/old` | Sesiones guardadas por `lab.sh` |
+
+## lab.sh: el laboratorio con una orden
+
+Cópialo a la carpeta del laboratorio y ejecútalo como usuario normal (pide la contraseña de sudo una vez):
+
+```bash
+cp backend/app/modules/seguridad_ue/lab.sh ~/ARM/lab.sh
+chmod +x ~/ARM/lab.sh
+cd ~/ARM
+./lab.sh start     # core, Grafana, ruta, espacio de nombres, gNB, UE, ruta del UE y NAT
+./lab.sh status
+./lab.sh stop      # lo para todo y guarda los logs de la sesión
+./lab.sh core      # solo core y Grafana: el gNB y el UE los arranca NEMOTEL (modo 3)
+```
+
+Cada sesión se guarda comprimida en `~/ARM/Logs/old/<fecha_hora>/` (`ue.log`, el log del gNB si
+escribe uno, las dos consolas y una copia de `ue_zmq.conf` y `gnb_zmq.yaml`); se conservan las 50
+últimas. NEMOTEL lee esa carpeta: los registros de cada sesión pasan al historial aunque NEMOTEL no
+estuviera abierto, y en «Sesiones guardadas» se pueden leer los ficheros, buscar en ellos o ver solo
+los errores y avisos. Las rutas del script están al principio; se cambian así:
+`OCUDU=~/ocudu/docker ./lab.sh start`.
 
 ## Seguridad de las acciones
 

@@ -23,7 +23,15 @@ import { bar } from "../../shared/bar.js";
 import { panelHead } from "../../shared/panel.js";
 import { stateMessage } from "../../shared/state-message.js";
 import { trafficChart } from "./chart.js";
-import { confirmar, panelControl, panelHistorial, panelSimulador, esperaConfirmacion, postAccion } from "./laboratorio.js";
+import {
+  confirmar,
+  esperaConfirmacion,
+  panelControl,
+  panelHistorial,
+  panelSesiones,
+  panelSimulador,
+  postAccion,
+} from "./laboratorio.js";
 
 const API = "/api/seguridad_ue";
 
@@ -99,6 +107,7 @@ export default {
     const lab = panelControl({ api: API, toast, refrescar });
     const sim = panelSimulador({ api: API, toast, refrescar });
     const hist = panelHistorial();
+    const ses = panelSesiones({ api: API, toast });
 
     const root = h(
       "div",
@@ -108,9 +117,11 @@ export default {
       h("div", { class: "su__detail" }, chartPanel, whyPanel),
       h("div", { class: "su__lab" }, lab.panel, sim.panel),
       hist.panel,
+      ses.panel,
       rulesPanel,
     );
     container.append(root);
+    ses.cargar();
     tablePanel.append(h("div", { class: "skeleton", "aria-hidden": "true" }));
 
     // --- Política de mitigación ---------------------------------------------------------------

@@ -510,3 +510,72 @@ def test_con_sudo_la_virgulilla_es_la_carpeta_del_usuario(monkeypatch, tmp_path)
     monkeypatch.setenv("NEMOTEL_LAB_DIR", "~/ARM")
     monkeypatch.delenv("NEMOTEL_GNB_CONFIG", raising=False)
     assert modulo.get_ajustes().gnb_config == tmp_path / "jacob" / "ARM" / "Config" / "gnb_zmq.yaml"
+
+
+# --- Sesiones guardadas por lab.sh ------------------------------------------------------------
+
+
+def guardar_sesion(carpeta: Path, nombre: str, lineas: list[str]) -> Path:
+    import gzip
+
+    sesion = carpeta / nombre
+    sesion.mkdir(parents=True)
+    with gzip.open(sesion / "ue.log.gz", "wt", encoding="utf-8") as f:
+        f.write("\n".join(lineas) + "\n")
+    (sesion / "gnb_consola.log.gz").write_bytes(gzip.compress(b"gNB started\nConnected to AMF\n"))
+    (sesion / "ue_zmq.conf").write_text(f"[usim]\nimsi = {IMSI}\n", encoding="utf-8")
+    return sesion
+
+
+RECHAZO = [linea(20, "Sending Registration Request"), linea(19, "[E] Received Registration Reject")]
+
+
+def test_las_sesiones_guardadas_se_listan_con_su_resumen(tmp_path):
+    from app.modules.seguridad_ue.archivo import Archivo
+
+    guardar_sesion(tmp_path, "2026-12-02_180000", REGISTRO_OK)
+    guardar_sesion(tmp_path, "2026-12-03_203612", REGISTRO_OK + RECHAZO)
+    (tmp_path / "no-es-una-sesion").mkdir()
+    archivo = Archivo(tmp_path)
+    assert archivo.ids() == ["2026-12-03_203612", "2026-12-02_180000"]
+    assert [n for n, _b in archivo.ficheros("2026-12-03_203612")] == ["gnb_consola.log.gz", "ue.log.gz", "ue_zmq.conf"]
+    resumen = archivo.resumen("2026-12-03_203612")
+    assert [i.ok for i in resumen.intentos] == [True, False] and resumen.problemas == 1
+    assert archivo.imsi("2026-12-03_203612") == IMSI
+    assert Archivo(tmp_path / "no-existe").ids() == []
+
+
+def test_los_ficheros_de_una_sesion_se_leen_filtrados(tmp_path):
+    from app.modules.seguridad_ue.archivo import Archivo
+
+    guardar_sesion(tmp_path, "2026-12-03_203612", REGISTRO_OK + RECHAZO)
+    archivo = Archivo(tmp_path)
+    todas, total = archivo.lineas("2026-12-03_203612", "ue.log.gz")
+    assert total == 6 and todas[0] == REGISTRO_OK[0]
+    assert archivo.lineas("2026-12-03_203612", "ue.log.gz", solo_problemas=True) == ([RECHAZO[1]], 1)
+    assert archivo.lineas("2026-12-03_203612", "ue.log.gz", buscar="ip: 10.45")[1] == 1
+    assert archivo.lineas("2026-12-03_203612", "ue.log.gz", limite=2) == (RECHAZO, 6)
+    assert archivo.lineas("2026-12-03_203612", "ue_zmq.conf")[0][1] == f"imsi = {IMSI}"
+
+
+@pytest.mark.parametrize(
+    "sesion, fichero",
+    [("2026-12-03_203612", "../../secreto"), ("..", "ue.log.gz"), ("2026-12-03_203612", "no-existe.log"), ("x", "y")],
+)
+def test_no_se_puede_leer_fuera_de_las_sesiones(tmp_path, sesion, fichero):
+    from app.modules.seguridad_ue.archivo import Archivo
+
+    guardar_sesion(tmp_path / "old", "2026-12-03_203612", REGISTRO_OK)
+    (tmp_path / "secreto").write_text("no", encoding="utf-8")
+    assert Archivo(tmp_path / "old").lineas(sesion, fichero) is None
+
+
+def test_los_registros_de_las_sesiones_guardadas_pasan_al_historial_sin_duplicarse(tmp_path):
+    from app.modules.seguridad_ue.archivo import Archivo
+
+    guardar_sesion(tmp_path, "2026-12-03_203612", REGISTRO_OK + RECHAZO)
+    archivo, historial = Archivo(tmp_path), Historial(None)
+    for _ in range(2):  # en directo y desde la sesión guardada: el mismo intento solo una vez
+        historial.guardar_intentos(registros_ue.intentos(REGISTRO_OK, AHORA), IMSI)
+        historial.guardar_intentos(archivo.resumen("2026-12-03_203612").intentos, archivo.imsi("2026-12-03_203612"))
+    assert [r["ok"] for r in historial.registros()] == [False, True]

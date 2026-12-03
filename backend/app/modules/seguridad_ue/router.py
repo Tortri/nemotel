@@ -3,7 +3,8 @@
 De dónde salen los datos lo decide NEMOTEL_SOURCE, como en Salud:
   - «mock»: collectors/mock.py (no necesita laboratorio). El historial vive solo en memoria.
   - «real»: collectors/real.py: tráfico por UE del WebSocket del gNB, registros de ue.log e
-    historial en SQLite (historial.py).
+    historial en SQLite (historial.py). Las sesiones que guarda lab.sh (archivo.py) también
+    pasan al historial, y sus ficheros se pueden leer desde la pantalla.
 El juicio (riesgo, estado, recomendación) lo hace siempre reglas.py.
 
 Las rutas con efecto real (control del laboratorio, simulador y acciones sobre un UE) además:
@@ -23,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from ...core.config import get_settings
 from . import reglas
 from .ajustes import get_ajustes
+from .archivo import Archivo, fin_de_sesion
 from .collectors import mock
 from .historial import Historial as BaseDeDatos
 from .laboratorio import Laboratorio, NoPermitido, NoPosible, Ocupado
@@ -35,12 +37,15 @@ from .schemas import (
     EstadoModo,
     EstadoSeguridad,
     Historial,
+    LineasFichero,
     Modo,
     Observacion,
     Panorama,
     Protocolo,
     Regla,
     Respuesta,
+    SesionesGuardadas,
+    SesionGuardada,
 )
 
 router = APIRouter()
@@ -85,6 +90,8 @@ class Contexto:
         self.real = settings.source == "real"
         self.source = "real" if self.real else mock.SOURCE
         self.historial = BaseDeDatos(ajustes.db if self.real else None)
+        self.archivo = Archivo(ajustes.archivo)
+        self._importadas: dict[str, int] = {}  # sesión guardada → intentos ya pasados al historial
         self.lab = Laboratorio(ajustes, self.historial, datos_reales=self.real)
         self.colector = None
         self.fuente = None
@@ -127,6 +134,17 @@ class Contexto:
                 motivos = "; ".join(f.titulo for f in ue.factores)
                 detalle = f"{ETIQUETA[antes] if antes else 'aparece'} → {ETIQUETA[ue.seguridad]}"
                 self.historial.evento("estado", detalle + (f" ({motivos})" if motivos else ""), ue=ue.id)
+
+    def importar_sesiones(self) -> None:
+        """Pasa al historial los intentos de registro de las sesiones guardadas (solo con datos
+        reales: con datos de ejemplo el historial es de ejemplo). No duplica los que ya estaban."""
+        if not self.real:
+            return
+        for sesion in self.archivo.ids():
+            intentos = self.archivo.resumen(sesion).intentos
+            if self._importadas.get(sesion) != len(intentos):
+                self.historial.guardar_intentos(intentos, self.archivo.imsi(sesion))
+                self._importadas[sesion] = len(intentos)
 
     def cerrar(self) -> None:
         if self.colector is not None:
@@ -242,11 +260,50 @@ def cambiar_modo(modo: Modo) -> EstadoModo:
 def historial(limite: int = 50) -> Historial:
     """Los últimos intentos de registro del UE y los últimos eventos (cambios de clasificación y
     acciones ejecutadas: el registro de auditoría), de más reciente a más antiguo."""
-    datos = contexto().historial
+    c = contexto()
+    c.importar_sesiones()
+    datos = c.historial
     if not datos.disponible:
         return Historial(disponible=False, motivo=datos.motivo)
     limite = max(1, min(limite, 500))
     return Historial(disponible=True, registros=datos.registros(limite), eventos=datos.eventos(limite))
+
+
+# --- Sesiones guardadas por lab.sh --------------------------------------------------------------
+
+
+@router.get("/sesiones", response_model=SesionesGuardadas)
+def sesiones() -> SesionesGuardadas:
+    """Las sesiones del laboratorio que guardó lab.sh, de la más reciente a la más antigua, con
+    sus ficheros y un resumen de su ue.log."""
+    archivo = contexto().archivo
+    lista = []
+    for sesion in archivo.ids():
+        resumen = archivo.resumen(sesion)
+        lista.append(
+            SesionGuardada(
+                id=sesion,
+                fin=fin_de_sesion(sesion),
+                ficheros=[{"nombre": n, "bytes": b} for n, b in archivo.ficheros(sesion)],
+                registros=len(resumen.intentos),
+                fallos=sum(1 for i in resumen.intentos if not i.ok),
+                problemas=resumen.problemas,
+            )
+        )
+    return SesionesGuardadas(carpeta=str(archivo.carpeta), existe=archivo.carpeta.is_dir(), sesiones=lista)
+
+
+@router.get("/sesiones/{sesion}/{fichero}", response_model=LineasFichero)
+def lineas_fichero(
+    sesion: str, fichero: str, buscar: str = "", problemas: bool = False, limite: int = 500
+) -> LineasFichero:
+    """Las últimas líneas de un fichero de una sesión guardada: todas, las que contienen
+    `buscar` o solo errores y avisos (`problemas=true`)."""
+    resultado = contexto().archivo.lineas(sesion, fichero, buscar, problemas, max(1, min(limite, 5000)))
+    if resultado is None:
+        raise HTTPException(status_code=404, detail=f"Fichero '{fichero}' de la sesión '{sesion}' no encontrado")
+    lineas, total = resultado
+    return LineasFichero(sesion=sesion, fichero=fichero, total=total, lineas=lineas)
 
 
 # --- Laboratorio: control, simulador y acciones ---------------------------------------------

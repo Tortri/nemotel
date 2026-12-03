@@ -318,8 +318,14 @@ def _bler_dl(ue: dict) -> float | None:
 
 
 def _snr(ue: dict) -> float | None:
-    valor = ue.get("pucch_snr_db")
-    return None if valor is None or valor <= SNR_SIN_MEDIDA else float(valor)
+    """SNR de subida del UE. Se prefiere el del canal de datos (PUSCH), que se mide cuando hay tráfico;
+    el del canal de control (PUCCH) solo se usa si falta el primero. Con radio ZeroMQ el PUCCH llega
+    siempre como -99.9 (sin medida), así que leer solo ese dejaba el SNR vacío incluso con tráfico."""
+    for campo in ("pusch_snr_db", "pucch_snr_db"):
+        valor = ue.get(campo)
+        if valor is not None and valor > SNR_SIN_MEDIDA:
+            return float(valor)
+    return None
 
 
 def _filas_ue(f: Fuentes, medicion: Medicion | None) -> list[UEConectado]:

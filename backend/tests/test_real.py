@@ -465,3 +465,21 @@ def test_si_el_problema_esta_en_una_tarjeta_el_titular_nombra_el_indicador():
     assert g.state is Estado.critical
     assert "Temp. SoC a 94,9 °C" in g.headline
     assert g.detail == "Umbral de crítico rebasado (aviso 75, crítico 85)"
+
+
+# --- SNR: canal de datos (PUSCH) antes que el de control (PUCCH) ---
+# Mensaje real con tráfico (ping, radio ZeroMQ, 2026-12-03): pucch_snr_db -99.9 y pusch_snr_db 2.81.
+
+def test_con_trafico_el_snr_sale_del_canal_de_datos():
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue(pucch_snr_db=-99.9, pusch_snr_db=2.81)])))
+    assert r.ues.ues[0].snr_db == 2.8
+
+
+def test_si_falta_el_snr_del_canal_de_datos_se_usa_el_de_control():
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue(pucch_snr_db=21.0, pusch_snr_db=-99.9)])))
+    assert r.ues.ues[0].snr_db == 21.0
+
+
+def test_sin_ninguna_medida_de_snr_sigue_vacio():
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue(pucch_snr_db=-99.9, pusch_snr_db=-99.9)])))
+    assert r.ues.ues[0].snr_db is None

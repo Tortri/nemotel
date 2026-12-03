@@ -9,7 +9,7 @@ actualizado: 2026-12-03
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (250 pruebas pasan).
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (253 pruebas pasan).
 
 > [!info] Estado a 2026-12-02
 > Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
@@ -952,6 +952,29 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 - Estado global **crítico por una alerta real**: la temperatura del SoC entre 92 y 95 °C.
 - Pruebas: 250 pasan (5 nuevas).
 
+### 4.30 El UE con tráfico: cómo se prueba y qué se corrigió (2026-12-03)
+
+**Cómo generar tráfico.** El UE vive en el espacio de red `ue1`, con la IP `10.45.1.2` en `tun_srsue`. El laboratorio trae `arm-test`, con tres modos:
+
+| Orden | Qué hace | ¿`sudo`? |
+|---|---|---|
+| `ping -c 20 10.45.1.2` | Ping del equipo al UE: tráfico ligero en bajada y subida | No |
+| `arm-test ping` | Pings en ambos sentidos (equipo, UPF, AMF y core hacia el UE y viceversa) | Sí |
+| `arm-test iperf` | `iperf3` TCP 5 s y UDP 50 Mb/s 5 s del equipo al UE (servidor dentro de `ue1`) | Sí |
+| `arm-test inet` | Activa NAT y hace ping a 8.8.8.8 desde el UE | Sí |
+
+**Qué se ve en NEMOTEL.** En la tabla de UEs: SNR, BLER, MCS y bajada/subida del RNTI `0x4601`. En la tarjeta UEs: bitrate total y BLER medio. Sin tráfico, SNR y BLER salen «—» y el estado es «Sin tráfico».
+
+**Prueba con ping** (8 paquetes, 0 % de pérdida, RTT medio 32 ms): BLER 0 %, MCS de bajada 27, unos 0,01–0,02 Mb/s.
+
+**Fallo encontrado:** el SNR seguía vacío con tráfico. El código leía solo `pucch_snr_db` (canal de control), que con radio ZeroMQ llega siempre como −99,9. El mensaje real con tráfico traía `pusch_snr_db` = 2,81 dB (canal de datos de subida).
+
+- **Arreglo:** `_snr()` en `collectors/real.py` usa primero el PUSCH y, si falta, el PUCCH. Cualquier valor ≤ −90 sigue siendo «sin medida».
+- **Pruebas:** tres nuevas, 253 en total.
+- **Verificado en vivo:** SNR 2,9–3,0 dB durante el ping.
+
+**Consecuencia para los umbrales.** Con los límites del diseño (`ue.snr_db`: aviso por debajo de 15 dB, crítico por debajo de 8 dB), el UE sale **crítico, «SNR bajo»**, aunque el enlace funciona: BLER 0 % y MCS 27 de bajada (el MCS de subida es 6, coherente con un SNR de subida bajo). Esos límites están pensados para radio real; falta calibrarlos para ZeroMQ (sección 11).
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1143,7 +1166,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan todas las pruebas (250 a fecha de este informe). Después, el servidor:
+Debe indicar que pasan todas las pruebas (253 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1250,7 +1273,9 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 
 ### Pendiente: Salud
 
-- [ ] Probar la tabla de UEs con tráfico real (SNR, BLER y bitrate con valores): hasta ahora solo se vio un UE sin tráfico.
+- [x] Tabla de UEs con tráfico (ping): SNR, BLER, MCS y bitrate con valores reales (sección 4.30).
+- [ ] Probar con tráfico sostenido (`arm-test iperf`, necesita `sudo`) y comprobar bitrate y BLER con carga.
+- [ ] Calibrar el umbral del SNR para radio virtual ZeroMQ: el PUSCH mide unos 3 dB con BLER 0 % y el umbral del diseño (crítico por debajo de 8 dB) lo marca como crítico. Decidir si se ajusta `ue.snr_db` en `umbrales.yaml` para el laboratorio.
 - [x] Falso «gNB detenido»: `process-exporter` no reclasificaba procesos que hacen `exec` (arm-lab, tmux, entrada del contenedor). Resuelto con `--recheck` (sección 4.29).
 - [x] Casi todo «sin datos» tras arrancar el equipo: el reloj saltó hacia atrás y Prometheus descartaba las muestras nuevas. Resuelto con `out_of_order_time_window: 30m` y una fila que lo detecta (sección 4.29).
 - [ ] Averiguar por qué el reloj del equipo arranca unos 11 minutos adelantado antes de sincronizar con NTP (posible desfase del reloj de la placa, RTC). Si el salto supera 30 min, Prometheus volverá a quedarse ciego hasta que el reloj lo alcance.
@@ -1453,3 +1478,10 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Pruebas:** 250 pasan.
 - **Alerta real:** el SoC está entre 92 y 95 °C con el laboratorio en marcha.
 - **Pendiente:** reiniciar el servidor del puerto 8000 para cargar el código nuevo; averiguar por qué el reloj arranca adelantado.
+
+### 2026-12-03 · El UE con tráfico
+
+- **Prueba con ping al UE (`10.45.1.2`):** 0 % de pérdida. NEMOTEL mostró BLER 0 %, MCS 27 y tráfico de unos 0,01 Mb/s.
+- **Corregido:** el SNR se leía del canal de control (siempre −99,9 con ZeroMQ). Ahora se lee del canal de datos (PUSCH), que da unos 3 dB.
+- **Pruebas:** 253 pasan.
+- **Abierto:** calibrar el umbral del SNR para ZeroMQ (con el del diseño, el UE sale crítico) y probar con `arm-test iperf` (requiere `sudo`). Detalle en la sección 4.30.

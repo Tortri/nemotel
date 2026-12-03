@@ -14,7 +14,6 @@ Principios:
 Todo se calcula a partir de UNA lectura de las fuentes, para que los bloques de la pantalla coincidan entre sí.
 """
 
-import math
 import threading
 import time
 from collections.abc import Callable
@@ -278,14 +277,15 @@ def _fila(f, ahora, id, label, valor, estado, unit=None, clave=None, detalle=Non
     )
 
 
-def _tendencia(titulo: str, serie: list, resumen) -> Serie | None:
+def _tendencia(titulo: str, serie: list, resumen, decimales: int = 2, unidad: str | None = None) -> Serie | None:
     if len(serie) < 2:
         return None
     valores = [v for _, v in serie]
     return Serie(
         title=titulo,
         summary=resumen(valores),
-        points=[Punto(ts=t, value=round(v, 2)) for t, v in serie],
+        unit=unidad,
+        points=[Punto(ts=t, value=round(v, decimales)) for t, v in serie],
     )
 
 
@@ -297,16 +297,35 @@ def _resumen_estabilidad(valores: list[float]) -> str:
     return "Estable" if max(valores) - min(valores) < 5 else "Variable"
 
 
+def _tasa(mbps: float) -> str:
+    """Tasa legible: kb/s por debajo de 1 Mb/s (un ping son unos pocos kb/s)."""
+    if mbps >= 1:
+        return f"{_es(mbps, 1)} Mb/s"
+    kbps = round(mbps * 1000)
+    return "<1 kb/s" if kbps == 0 and mbps > 0 else f"{kbps} kb/s"
+
+
 def _resumen_trafico(valores: list[float]) -> str:
-    return "Sin tráfico" if max(valores) == 0 else "Con tráfico"
+    # El pico de la ventana, no «Con tráfico»: el valor de ahora ya lo da el indicador de la tarjeta
+    return "Sin tráfico" if max(valores) == 0 else f"Pico {_tasa(max(valores))}"
 
 
 def _serie_gnb(f: Fuentes, minutos: int) -> list:
-    """Bajada total del gNB en la ventana, reducida a unos 30 puntos. Solo hay datos desde que arrancó el backend."""
+    """Bajada total del gNB en la ventana, reducida a unos 30 puntos. Solo hay datos desde que arrancó el backend.
+
+    Cada punto es el máximo de su intervalo de tiempo: si se tomara una muestra de cada N, una ráfaga
+    corta (un ping de unos segundos en una ventana de 15 min) desaparecería y la línea saldría plana.
+    """
     puntos = f.gnb.historial_dl(minutos * 60)
     if len(puntos) > 30:
-        paso = math.ceil(len(puntos) / 30)
-        puntos = puntos[::paso] + ([puntos[-1]] if (len(puntos) - 1) % paso else [])
+        inicio, fin = puntos[0][0], puntos[-1][0]
+        ancho = (fin - inicio) / 30 or 1.0
+        cubos: dict[int, tuple[float, float]] = {}
+        for t, v in puntos:
+            i = min(int((t - inicio) / ancho), 29)
+            ultimo_t, maximo = cubos.get(i, (t, v))
+            cubos[i] = (max(ultimo_t, t), max(maximo, v))
+        puntos = [cubos[i] for i in sorted(cubos)]
     return [(datetime.fromtimestamp(t, timezone.utc), v) for t, v in puntos]
 
 
@@ -440,7 +459,8 @@ def _tarjeta_ues(f, ahora, fresco, medicion, filas, etiqueta, minutos) -> Tarjet
         subtitle="srsUE",
         state=peor([i.state for i in inds]),
         indicators=inds,
-        trend=_tendencia(f"Bajada total ({etiqueta}, desde el arranque)", _serie_gnb(f, minutos), _resumen_trafico),
+        trend=_tendencia(f"Bajada total ({etiqueta}, desde el arranque)", _serie_gnb(f, minutos), _resumen_trafico,
+                         decimales=4, unidad="Mb/s"),
     )
 
 

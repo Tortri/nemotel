@@ -394,7 +394,8 @@ def test_la_tendencia_de_ues_sale_del_historial_del_gnb():
     historial = [(base + i, float(i)) for i in range(10)]
     t = tarjeta(construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico()], historial=historial))), "ues")
     assert t.trend is not None and len(t.trend.points) == 10
-    assert t.trend.summary == "Con tráfico"
+    assert t.trend.summary == "Pico 9,0 Mb/s"  # el pico de la ventana (valores de 0 a 9 Mb/s)
+    assert t.trend.unit == "Mb/s"
     assert "desde el arranque" in t.trend.title
 
 
@@ -511,3 +512,28 @@ def test_el_trafico_pequeno_no_se_redondea_a_cero():
     r = construir(fuentes(gnb=GnbFalso(ues=[u])))
     assert r.ues.ues[0].dl_mbps == 0.0026 and r.ues.ues[0].ul_mbps == 0.0051
     assert r.ues.total_dl_mbps > 0
+
+
+# --- gráfica de bajada total de la tarjeta UEs ---
+
+def test_una_rafaga_corta_no_desaparece_al_reducir_los_puntos():
+    # 15 min a 1 muestra/s sin tráfico, salvo un ping de 5 s (14 kb/s) a mitad de la ventana
+    base = 1_000_000.0
+    historial = [(base + i, 0.014 if 450 <= i < 455 else 0.0) for i in range(900)]
+    t = tarjeta(construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico()], historial=historial))), "ues")
+    valores = [p.value for p in t.trend.points]
+    assert len(valores) <= 30
+    assert max(valores) == 0.014  # la ráfaga se ve como pico, con precisión de kb/s
+    assert t.trend.summary == "Pico 14 kb/s"
+
+
+def test_sin_trafico_en_la_ventana_el_resumen_lo_dice():
+    historial = [(1_000_000.0 + i, 0.0) for i in range(60)]
+    t = tarjeta(construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico()], historial=historial))), "ues")
+    assert t.trend.summary == "Sin tráfico"
+
+
+@pytest.mark.parametrize("mbps, texto", [(28.9, "28,9 Mb/s"), (1.0, "1,0 Mb/s"), (0.0137, "14 kb/s"),
+                                         (0.0004, "<1 kb/s"), (0.0, "0 kb/s")])
+def test_las_tasas_se_escriben_en_kbps_o_mbps(mbps, texto):
+    assert real._tasa(mbps) == texto

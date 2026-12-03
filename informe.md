@@ -9,7 +9,7 @@ actualizado: 2026-12-03
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (261 pruebas pasan).
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (270 pruebas pasan).
 
 > [!info] Estado a 2026-12-02
 > Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
@@ -994,6 +994,29 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 
 **Resultado en vivo** (ping al UE, servidor de prueba en el 8010): la tabla de UEs muestra 13–14 kb/s de bajada y 26 kb/s de subida, SNR 2,9–3,0 dB, BLER 0 %, MCS 27 y estado «Correcto», y se actualiza cada segundo. Pruebas: 261 pasan.
 
+### 4.32 Gráfica «Bajada total» de la tarjeta UEs y chip «Datos de ejemplo» (2026-12-03)
+
+**Síntoma.** La mini-gráfica de la tarjeta Dispositivos UE salía plana con el resumen «Con tráfico», mientras el bitrate actual marcaba «0 kb/s».
+
+**Cuatro causas, todas corregidas:**
+
+| Causa | Efecto | Arreglo |
+|---|---|---|
+| Los puntos se redondeaban a 2 decimales en Mb/s | El tráfico de un ping (kb/s) quedaba en 0 | Puntos con 4 decimales (resolución de 100 bit/s) |
+| Para reducir ~900 muestras a 30 se tomaba una de cada N | Las ráfagas cortas desaparecían | Cada punto es el **máximo** de su intervalo de tiempo (`_serie_gnb` en `real.py`) |
+| La escala mínima de la gráfica era de 1 unidad (pensada para %) | Todo lo inferior a 1 Mb/s se dibujaba plano | Para tráfico la escala va de 0 al pico (`zeroBased` en `sparkline.js`) |
+| El resumen era «Con tráfico» si hubo algo en la ventana | Contradecía el «0 kb/s» actual | El resumen da el pico: «Pico 111 kb/s» o «Sin tráfico» |
+
+**Contrato:** `Serie` tiene un campo nuevo opcional, `unit`. La tarjeta UEs envía `"Mb/s"`, y el frontend dibuja esa serie desde 0 y escribe sus valores en kb/s o Mb/s (también en la descripción para lectores de pantalla).
+
+**Chip «Datos de ejemplo» siempre visible.** En la verificación apareció en la cabecera con la fuente real. La lógica era correcta (`hidden = true`), pero `.chip` usa `display: inline-flex`, que se impone al estilo del navegador para `[hidden]`; el chip llevaba visible desde el principio. Las comprobaciones anteriores (secciones 4.28 y 4.31) solo miraban el atributo, no si se veía, y por eso no lo detectaron. **Arreglo:** `[hidden] { display: none !important; }` en `base.css`, con su prueba.
+
+**Verificado en vivo:**
+- Dos ráfagas de ping: la gráfica mostró picos de unos 13 kb/s y unos 100 kb/s, con el resumen «Pico 111 kb/s».
+- Con `iperf3` del usuario en marcha: 28,9 Mb/s de bajada, SNR 4,7 dB, resumen «Pico 28,9 Mb/s».
+- El chip «Datos de ejemplo» ya no aparece con la fuente real.
+- Pruebas: 270 pasan.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1185,7 +1208,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan todas las pruebas (261 a fecha de este informe). Después, el servidor:
+Debe indicar que pasan todas las pruebas (270 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1296,6 +1319,9 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 - [ ] Probar con tráfico sostenido (`arm-test iperf`, necesita `sudo`) y comprobar bitrate y BLER con carga.
 - [x] Umbral del SNR calibrado para ZeroMQ: aviso por debajo de 1 dB y crítico por debajo de −2 dB (sección 4.31).
 - [x] El tráfico pequeño se ve en kb/s y la interfaz ya no se queda con código antiguo en la caché del navegador (sección 4.31).
+- [x] Gráfica «Bajada total» de la tarjeta UEs: picos conservados, escala desde 0 y resumen con el pico (sección 4.32).
+- [x] Chip «Datos de ejemplo» visible con datos reales: corregido en CSS (sección 4.32).
+- [ ] Revisar con el navegador (no solo con el atributo) que los elementos ocultos lo están de verdad, como parte de las comprobaciones visuales.
 - [x] Falso «gNB detenido»: `process-exporter` no reclasificaba procesos que hacen `exec` (arm-lab, tmux, entrada del contenedor). Resuelto con `--recheck` (sección 4.29).
 - [x] Casi todo «sin datos» tras arrancar el equipo: el reloj saltó hacia atrás y Prometheus descartaba las muestras nuevas. Resuelto con `out_of_order_time_window: 30m` y una fila que lo detecta (sección 4.29).
 - [ ] Averiguar por qué el reloj del equipo arranca unos 11 minutos adelantado antes de sincronizar con NTP (posible desfase del reloj de la placa, RTC). Si el salto supera 30 min, Prometheus volverá a quedarse ciego hasta que el reloj lo alcance.
@@ -1514,3 +1540,11 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Verificado en vivo:** 13–14 kb/s de bajada y 26 kb/s de subida con el ping, UE «Correcto».
 - **Pruebas:** 261 pasan. Detalle en la sección 4.31.
 - **Pendiente:** reiniciar el servidor del 8000, hacer una recarga completa en el navegador y probar con `arm-test iperf`.
+
+### 2026-12-03 · Gráfica de bajada de los UEs
+
+- **Síntoma:** la gráfica salía plana. Había cuatro causas: redondeo a 2 decimales, muestreo a saltos que perdía ráfagas, escala mínima pensada para porcentajes y un resumen «Con tráfico» engañoso.
+- **Arreglo:** picos por intervalo, 4 decimales, escala de 0 al pico y resumen «Pico X».
+- **Detectado y corregido:** el chip «Datos de ejemplo» se veía siempre por un conflicto de CSS con `hidden`.
+- **Verificado en vivo:** con ping (pico de 111 kb/s) y con `iperf3` (28,9 Mb/s).
+- **Pruebas:** 270 pasan. Detalle en la sección 4.32.

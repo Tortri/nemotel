@@ -153,3 +153,17 @@ def test_la_interfaz_se_revalida_siempre_para_no_mostrar_codigo_antiguo():
         assert r.headers.get("etag")
     etag = client.get("/js/main.js").headers["etag"]
     assert client.get("/js/main.js", headers={"If-None-Match": etag}).status_code == 304
+
+
+def test_la_grafica_de_trafico_se_dibuja_desde_cero():
+    spark = codigo(JS_DIR / "modules" / "salud" / "sparkline.js")
+    cards = codigo(JS_DIR / "modules" / "salud" / "cards.js")
+    assert "zeroBased" in spark and "min = 0" in spark
+    assert 'series.unit === "Mb/s"' in cards and "zeroBased: traffic" in cards
+
+
+
+def test_el_atributo_hidden_oculta_aunque_la_clase_tenga_display():
+    # El chip «Datos de ejemplo» (.chip, inline-flex) se veía con datos reales pese a llevar hidden
+    base = (FRONTEND_DIR / "css" / "base.css").read_text(encoding="utf-8")
+    assert re.search(r"\[hidden\]\s*\{\s*display:\s*none\s*!important;", base)

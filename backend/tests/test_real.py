@@ -7,11 +7,18 @@ import pytest
 
 from app.core.estado import Estado
 from app.modules.salud.collectors import real
-from app.modules.salud.umbrales import cargar_umbrales
+from app.modules.salud.umbrales import ConfigUmbrales, Limites, cargar_umbrales, umbrales_por_defecto
 from tests.fakes_salud import (
     AHORA, CoreFalso, GnbFalso, PrometheusFalso, RAM_TOTAL, construir, fila, fuentes, indicador,
     serie, tarjeta, ue, ue_con_trafico,
 )
+
+
+def umbrales_diseno() -> ConfigUmbrales:
+    """Umbrales del laboratorio con el SNR del diseño (radio real: aviso 15 dB, crítico 8 dB)."""
+    base = umbrales_por_defecto()
+    return ConfigUmbrales(limites={**base.limites, "ue.snr_db": Limites(warn=15, crit=8, sentido="bajo")},
+                          sondas=base.sondas)
 
 
 # --- un sistema sano ---
@@ -213,12 +220,13 @@ def test_el_snr_sin_medida_nunca_se_convierte_en_un_valor():
     [(26.4, Estado.ok), (16.0, Estado.ok), (15.0, Estado.warning), (9.0, Estado.warning), (8.0, Estado.critical)],
 )
 def test_el_snr_bajo_es_peor_cuanto_menor(snr, estado):
-    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=snr)])))
+    # Lógica con los límites del diseño (radio real), independiente de la calibración del laboratorio
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=snr)]), umbrales=umbrales_diseno()))
     assert r.ues.ues[0].state is estado
 
 
 def test_un_snr_bajo_pone_el_motivo_y_lo_lleva_al_titular_global():
-    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=12.0)])))
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=12.0)]), umbrales=umbrales_diseno()))
     assert r.ues.ues[0].reason == "SNR bajo"
     assert r.overview.global_status.state is Estado.warning
     assert r.overview.global_status.headline == "UE 4601: SNR bajo"
@@ -233,7 +241,7 @@ def test_el_bler_se_calcula_con_los_bloques_erroneos_y_los_totales():
 
 
 def test_un_ue_con_snr_y_bler_malos_dice_los_dos_motivos():
-    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=5.0, ok=90, nok=10)])))
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=5.0, ok=90, nok=10)]), umbrales=umbrales_diseno()))
     assert r.ues.ues[0].reason == "SNR bajo, BLER alto"
 
 
@@ -483,3 +491,23 @@ def test_si_falta_el_snr_del_canal_de_datos_se_usa_el_de_control():
 def test_sin_ninguna_medida_de_snr_sigue_vacio():
     r = construir(fuentes(gnb=GnbFalso(ues=[ue(pucch_snr_db=-99.9, pusch_snr_db=-99.9)])))
     assert r.ues.ues[0].snr_db is None
+
+
+# --- calibración del SNR para la radio ZeroMQ del laboratorio ---
+
+@pytest.mark.parametrize(
+    "snr, estado",
+    [(3.0, Estado.ok), (2.9, Estado.ok), (1.5, Estado.ok), (1.0, Estado.warning), (-2.0, Estado.critical)],
+)
+def test_el_snr_habitual_del_laboratorio_es_correcto(snr, estado):
+    # Medido el 2026-12-03 con tráfico: 2,9–3,4 dB y BLER 0 %. Ese valor no debe salir como problema.
+    r = construir(fuentes(gnb=GnbFalso(ues=[ue_con_trafico(snr=snr)])))
+    assert r.ues.ues[0].state is estado
+
+
+def test_el_trafico_pequeno_no_se_redondea_a_cero():
+    # Ping real (2026-12-03): dl_brate 2576 bit/s y ul_brate 5112 bit/s. Con 2 decimales en Mb/s salía 0.
+    u = ue(dl_brate=2576.0, ul_brate=5112.0, dl_nof_ok=2, ul_nof_ok=2, pusch_snr_db=2.8)
+    r = construir(fuentes(gnb=GnbFalso(ues=[u])))
+    assert r.ues.ues[0].dl_mbps == 0.0026 and r.ues.ues[0].ul_mbps == 0.0051
+    assert r.ues.total_dl_mbps > 0

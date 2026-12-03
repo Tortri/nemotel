@@ -353,8 +353,8 @@ def _filas_ue(f: Fuentes, medicion: Medicion | None) -> list[UEConectado]:
                 snr_db=None if snr is None else round(snr, 1),
                 bler_pct=None if bler is None else round(bler, 2),
                 mcs=int(ue.get("dl_mcs", 0) or 0),
-                dl_mbps=round(float(ue.get("dl_brate", 0) or 0) / 1e6, 2),
-                ul_mbps=round(float(ue.get("ul_brate", 0) or 0) / 1e6, 2),
+                dl_mbps=round(float(ue.get("dl_brate", 0) or 0) / 1e6, 4),
+                ul_mbps=round(float(ue.get("ul_brate", 0) or 0) / 1e6, 4),
                 state=estado,
                 reason=", ".join(motivos) if motivos else None,
             )
@@ -422,7 +422,7 @@ def _tarjeta_ues(f, ahora, fresco, medicion, filas, etiqueta, minutos) -> Tarjet
         bler_medio = None if ok + nok == 0 else nok / (ok + nok) * 100
         inds = [
             _ind(f, ahora, "ues_en_celda", "UEs en celda", float(len(filas)), "UEs", fuente=FUENTE_GNB),
-            _ind(f, ahora, "bitrate_bajada", "Bitrate total (bajada)", round(total_dl, 2), "Mb/s",
+            _ind(f, ahora, "bitrate_bajada", "Bitrate total (bajada)", round(total_dl, 4), "Mb/s",
                  fuente=FUENTE_GNB),
             _ind(f, ahora, "bler_medio", "BLER medio", bler_medio, "%", fuente=FUENTE_GNB,
                  estado=None if bler_medio is not None else Estado.na,
@@ -655,8 +655,8 @@ def construir_todo(f: Fuentes, ventana: str = "15m", ahora: datetime | None = No
         band=f.band,
         mimo=None,
         ues=filas_ue,
-        total_dl_mbps=round(sum(u.dl_mbps for u in filas_ue), 2),
-        total_ul_mbps=round(sum(u.ul_mbps for u in filas_ue), 2),
+        total_dl_mbps=round(sum(u.dl_mbps for u in filas_ue), 4),
+        total_ul_mbps=round(sum(u.ul_mbps for u in filas_ue), 4),
     )
     tarjetas = [
         _tarjeta_gnb(f, ahora, m, etiqueta),

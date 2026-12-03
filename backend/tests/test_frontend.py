@@ -136,3 +136,20 @@ def test_la_tabla_de_ues_no_pinta_cero_cuando_no_hay_medida():
     ues = codigo(JS_DIR / "modules" / "salud" / "ues.js")
     assert 'typeof value === "number"' in ues
     assert "num1(ue.snr_db)" in ues and "conUnidad(ue.bler_pct" in ues
+
+
+def test_las_tasas_pequenas_se_muestran_en_kbps():
+    formato = codigo(JS_DIR / "core" / "format.js")
+    ues = codigo(JS_DIR / "modules" / "salud" / "ues.js")
+    assert "export function fmtRate" in formato and '"kb/s"' in formato
+    assert 'indicator.unit === "Mb/s"' in formato  # la tarjeta UEs usa el mismo formato
+    assert '"Mb/s")' not in ues  # la tabla y las gráficas usan fmtRate, no «0,0 Mb/s»
+
+
+def test_la_interfaz_se_revalida_siempre_para_no_mostrar_codigo_antiguo():
+    for ruta in ("/", "/js/main.js", "/css/tokens.css"):
+        r = client.get(ruta)
+        assert r.headers.get("cache-control") == "no-cache", ruta
+        assert r.headers.get("etag")
+    etag = client.get("/js/main.js").headers["etag"]
+    assert client.get("/js/main.js", headers={"If-None-Match": etag}).status_code == 304

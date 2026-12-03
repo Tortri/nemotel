@@ -9,7 +9,7 @@ actualizado: 2026-12-03
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (253 pruebas pasan).
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (261 pruebas pasan).
 
 > [!info] Estado a 2026-12-02
 > Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
@@ -975,6 +975,25 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 
 **Consecuencia para los umbrales.** Con los límites del diseño (`ue.snr_db`: aviso por debajo de 15 dB, crítico por debajo de 8 dB), el UE sale **crítico, «SNR bajo»**, aunque el enlace funciona: BLER 0 % y MCS 27 de bajada (el MCS de subida es 6, coherente con un SNR de subida bajo). Esos límites están pensados para radio real; falta calibrarlos para ZeroMQ (sección 11).
 
+### 4.31 Tráfico del UE en tiempo real: umbral del SNR, kb/s y caché del navegador (2026-12-03)
+
+**Umbral del SNR calibrado para ZeroMQ.** Se midió el SNR de subida (PUSCH) durante 20 s de tráfico: 20 lecturas entre 2,9 y 3,4 dB (media 3,0, desviación 0,13), con BLER de subida 0 %. Sin canal real, el valor apenas varía, así que el umbral debe detectar una caída clara respecto a esa base.
+
+- **Nuevo umbral en `umbrales.yaml`:** `ue.snr_db: {warn: 1, crit: -2, sentido: bajo}`, es decir, aviso unos 2 dB por debajo de la base y crítico unos 5 dB por debajo. El comentario del YAML guarda la medición y los valores del diseño para radio real (15 y 8).
+- **Pruebas:** las de la lógica del SNR usan ahora los límites del diseño de forma explícita (`umbrales_diseno()`), para no depender de la calibración del laboratorio. Una prueba nueva fija que el SNR habitual (2,9–3,0 dB) sale «Correcto».
+
+**Por qué «no se veía el tráfico».** Había tres causas superpuestas:
+
+1. **El servidor del puerto 8000 tenía el código antiguo.** Arrancó a las 20:18, antes de los arreglos de las 20:24 y 20:31, y sin `--reload`. Hay que reiniciarlo para que cargue el código nuevo.
+2. **El tráfico de un ping se redondeaba a cero.** El backend redondeaba a 2 decimales en Mb/s y el ping son unos pocos kb/s (2576 bit/s → 0,00 Mb/s); la tabla mostraba «0,0 Mb/s».
+   - **Arreglo en el backend:** 4 decimales (resolución de 100 bit/s).
+   - **Arreglo en el frontend:** `fmtRate()` en `core/format.js` muestra kb/s por debajo de 1 Mb/s («13 kb/s», «<1 kb/s»). Lo usan la tabla, las gráficas, el pie de UEs y la tarjeta.
+3. **El navegador seguía usando el JavaScript antiguo.** Los ficheros de la interfaz se servían sin `Cache-Control`, así que el navegador decidía por su cuenta cuánto tiempo reutilizarlos; incluso tras reiniciar el servidor mostraba la versión vieja.
+   - **Arreglo:** `main.py` sirve la interfaz con `Cache-Control: no-cache`, de modo que el navegador pregunta siempre y, si nada cambió, recibe un 304 sin contenido gracias al ETag.
+   - **Ojo:** los navegadores que ya tenían la copia antigua necesitan **una** recarga completa (Ctrl+Shift+R); después no vuelve a pasar.
+
+**Resultado en vivo** (ping al UE, servidor de prueba en el 8010): la tabla de UEs muestra 13–14 kb/s de bajada y 26 kb/s de subida, SNR 2,9–3,0 dB, BLER 0 %, MCS 27 y estado «Correcto», y se actualiza cada segundo. Pruebas: 261 pasan.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1166,7 +1185,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan todas las pruebas (253 a fecha de este informe). Después, el servidor:
+Debe indicar que pasan todas las pruebas (261 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1275,7 +1294,8 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 
 - [x] Tabla de UEs con tráfico (ping): SNR, BLER, MCS y bitrate con valores reales (sección 4.30).
 - [ ] Probar con tráfico sostenido (`arm-test iperf`, necesita `sudo`) y comprobar bitrate y BLER con carga.
-- [ ] Calibrar el umbral del SNR para radio virtual ZeroMQ: el PUSCH mide unos 3 dB con BLER 0 % y el umbral del diseño (crítico por debajo de 8 dB) lo marca como crítico. Decidir si se ajusta `ue.snr_db` en `umbrales.yaml` para el laboratorio.
+- [x] Umbral del SNR calibrado para ZeroMQ: aviso por debajo de 1 dB y crítico por debajo de −2 dB (sección 4.31).
+- [x] El tráfico pequeño se ve en kb/s y la interfaz ya no se queda con código antiguo en la caché del navegador (sección 4.31).
 - [x] Falso «gNB detenido»: `process-exporter` no reclasificaba procesos que hacen `exec` (arm-lab, tmux, entrada del contenedor). Resuelto con `--recheck` (sección 4.29).
 - [x] Casi todo «sin datos» tras arrancar el equipo: el reloj saltó hacia atrás y Prometheus descartaba las muestras nuevas. Resuelto con `out_of_order_time_window: 30m` y una fila que lo detecta (sección 4.29).
 - [ ] Averiguar por qué el reloj del equipo arranca unos 11 minutos adelantado antes de sincronizar con NTP (posible desfase del reloj de la placa, RTC). Si el salto supera 30 min, Prometheus volverá a quedarse ciego hasta que el reloj lo alcance.
@@ -1485,3 +1505,12 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Corregido:** el SNR se leía del canal de control (siempre −99,9 con ZeroMQ). Ahora se lee del canal de datos (PUSCH), que da unos 3 dB.
 - **Pruebas:** 253 pasan.
 - **Abierto:** calibrar el umbral del SNR para ZeroMQ (con el del diseño, el UE sale crítico) y probar con `arm-test iperf` (requiere `sudo`). Detalle en la sección 4.30.
+
+### 2026-12-03 · Tráfico del UE en tiempo real
+
+- **Umbral del SNR calibrado para ZeroMQ:** aviso por debajo de 1 dB y crítico por debajo de −2 dB. Se midieron 2,9–3,4 dB con BLER 0 %.
+- **Por qué no se veía el tráfico:** el servidor del 8000 tenía código antiguo, el tráfico de un ping se redondeaba a «0,0 Mb/s» y el navegador usaba JavaScript guardado en caché.
+- **Corregido:** resolución de 100 bit/s, formato en kb/s y `Cache-Control: no-cache` en la interfaz.
+- **Verificado en vivo:** 13–14 kb/s de bajada y 26 kb/s de subida con el ping, UE «Correcto».
+- **Pruebas:** 261 pasan. Detalle en la sección 4.31.
+- **Pendiente:** reiniciar el servidor del 8000, hacer una recarga completa en el navegador y probar con `arm-test iperf`.

@@ -425,3 +425,43 @@ def test_todas_las_marcas_de_tiempo_son_la_misma_lectura():
     r = construir()
     marcas = {i.ts for t in r.overview.cards for i in t.indicators} | {f.ts for f in r.comprobaciones.rows}
     assert marcas == {AHORA}
+
+
+# --- Prometheus sin muestras recientes (salto atrás del reloj) ---
+
+def _sin_muestras_recientes():
+    """Prometheus responde, pero no devuelve ninguna serie: está descartando las muestras nuevas."""
+    prom = PrometheusFalso()
+    prom.valores = {}
+    prom.series = {}
+    return prom
+
+
+def test_con_prometheus_sano_su_fila_esta_en_orden():
+    assert fila(construir(), "metricas_prometheus").state is Estado.ok
+
+
+def test_si_prometheus_no_tiene_muestras_recientes_el_titular_lo_dice():
+    r = construir(fuentes(prom=_sin_muestras_recientes()))
+    f = fila(r, "metricas_prometheus")
+    assert f.state is Estado.nodata and "reloj" in f.detail
+    assert r.overview.global_status.headline == "Métricas del sistema (Prometheus): sin datos"
+
+
+def test_sin_muestras_recientes_la_temperatura_no_se_da_por_inexistente():
+    r = construir(fuentes(prom=_sin_muestras_recientes()))
+    temp = next(i for i in tarjeta(r, "host").indicators if i.id == "temp_soc")
+    assert temp.state is Estado.nodata  # no «No aplica: sin sensor»
+
+
+def test_si_prometheus_no_responde_su_fila_lo_explica():
+    f = fila(construir(fuentes(prom=PrometheusFalso(caido=True))), "metricas_prometheus")
+    assert f.state is Estado.nodata and "no responde" in f.detail
+
+
+def test_si_el_problema_esta_en_una_tarjeta_el_titular_nombra_el_indicador():
+    r = construir(fuentes(prom=PrometheusFalso(Q_TEMP=94.9)))
+    g = r.overview.global_status
+    assert g.state is Estado.critical
+    assert "Temp. SoC a 94,9 °C" in g.headline
+    assert g.detail == "Umbral de crítico rebasado (aviso 75, crítico 85)"

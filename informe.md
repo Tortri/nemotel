@@ -3,13 +3,13 @@ titulo: NEMOTEL · Informe de Salud: backend y frontend
 fecha: 2026-12-02
 tags: [nemotel, backend, fastapi, 5g, salud]
 estado: Salud completo (fases 0 a 6); pendiente de reparto de pestañas
-actualizado: 2026-12-02
+actualizado: 2026-12-03
 ---
 
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (245 pruebas pasan).
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (250 pruebas pasan).
 
 > [!info] Estado a 2026-12-02
 > Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
@@ -507,13 +507,13 @@ docker compose -f deploy/compose.monitoring.yml up -d
 
 ### 4.19 Cambios del backend para poder servir la interfaz
 
-| Cambio | Para qué |
-|---|---|
-| `Meta` gana `lab_name` («ARM-LAB») y `version` | La cabecera y la barra lateral los muestran sin escribirlos a mano en el frontend |
-| `Indicador` gana `note` (opcional) | El diseño pone una línea de apoyo bajo algunas cifras («Sin pérdida IQ», «0 reinicios fortuitos») |
-| `main.py` sirve la carpeta `frontend/` desde `/` | La interfaz y la API comparten servidor: no hace falta CORS ni Node, basta con `uvicorn` |
-| Ruta comodín `/api/{ruta}` que responde 404 en JSON | Un error de la API sigue siendo JSON y no el texto de error de la interfaz |
-| `APP_VERSION` en `config.py` | Una sola fuente para la versión |
+| Cambio                                              | Para qué                                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `Meta` gana `lab_name` («ARM-LAB») y `version`      | La cabecera y la barra lateral los muestran sin escribirlos a mano en el frontend                 |
+| `Indicador` gana `note` (opcional)                  | El diseño pone una línea de apoyo bajo algunas cifras («Sin pérdida IQ», «0 reinicios fortuitos») |
+| `main.py` sirve la carpeta `frontend/` desde `/`    | La interfaz y la API comparten servidor: no hace falta CORS ni Node, basta con `uvicorn`          |
+| Ruta comodín `/api/{ruta}` que responde 404 en JSON | Un error de la API sigue siendo JSON y no el texto de error de la interfaz                        |
+| `APP_VERSION` en `config.py`                        | Una sola fuente para la versión                                                                   |
 
 `/docs` y `/openapi.json` no cambian: las rutas de la API se registran antes de montar la interfaz.
 
@@ -927,6 +927,31 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 
 **Corregido después:** con el gNB detenido, Prometheus seguía devolviendo 0 para RAM y CPU y salían como «0,0 correcto». Ahora, si el grupo no tiene procesos, esas medidas pasan a «sin datos» y la tarjeta sigue crítica por el proceso detenido (comprobado en vivo; 245 tests).
 
+### 4.29 Monitorización incompleta en vivo: dos causas y su arreglo (2026-12-03)
+
+**Síntoma.** Con el laboratorio en marcha, la pantalla solo mostraba bien el UE y las cifras del core (UEs registrados y sesiones). El gNB, el host y la CPU/RAM del core salían «sin datos», y el titular culpaba a «Uso de memoria gNB». Lo que funcionaba eran justo las fuentes que no pasan por Prometheus: el WebSocket del gNB y `docker exec` al core.
+
+**Causa 1: salto atrás del reloj.** El equipo arrancó con el reloj unos 11 minutos adelantado. Docker levantó la pila antes de que NTP lo corrigiera (`systemd-timesyncd` sincronizó a las 20:15:58). Prometheus guardó muestras con hora «futura» y, tras la corrección, descartaba todas las nuevas por ser más antiguas que la última guardada (`Append failed … out of bounds`, más de 1200 descartes por minuto). Los tres objetivos aparecían «up», pero la consulta `up` devolvía una lista vacía. Por sí solo se habría arreglado unos 11 minutos después, cuando el reloj alcanzara a la última muestra.
+
+- **Arreglo de raíz:** `deploy/prometheus/prometheus.yml` acepta muestras hasta 30 min más antiguas que la última (`storage.tsdb.out_of_order_time_window: 30m`). Se validó con `promtool check config`, se reinició Prometheus y volvió a ingerir al momento, sin borrar datos.
+- **Arreglo en la aplicación:** nueva consulta `count(up)` y fila «Métricas del sistema (Prometheus)», la primera de la tabla, para que el titular señale la causa. Distingue tres casos: «Recibiendo», «no responde» y «responde pero no tiene muestras recientes (salto del reloj)». Además, sin muestras recientes, la temperatura ya no se da por «sin sensor», sino «sin datos».
+
+**Causa 2: `process-exporter` no reclasifica procesos.** El gNB y el UE se lanzan desde tmux (`arm-lab`). El proceso nace como un script y luego hace `exec` a `gnb` con el mismo PID. `process-exporter` decide el grupo de cada PID la primera vez que lo ve y, por defecto, no vuelve a mirar su nombre, así que el gNB quedaba como «otro» para siempre: «Proceso gnb: Detenido» con el gNB en marcha. Explica también el `5gc` a 0 del día anterior (arranca mediante un script de entrada del contenedor).
+
+- **Arreglo:** opción `--recheck` en `deploy/compose.monitoring.yml`.
+- **Prueba:** un proceso que nace como `bash` y a los 6 s hace `exec` a un ejecutable llamado `gnb` (copia de `sleep`). Con `--recheck`, el grupo `gnb` pasó de 1 a 2 procesos tras el `exec` y volvió a 1 al terminar.
+
+**Mejora del titular.** Cuando el peor estado está en una tarjeta y no en una fila, el titular decía «Servidor host fuera de rango». Ahora nombra el indicador y el umbral: «Servidor host: Temp. SoC a 93,4 °C · Umbral de crítico rebasado (aviso 75, crítico 85)».
+
+**Resultado en vivo** (servidor de prueba en el puerto 8010):
+- gNB: RAM 17,8 %, CPU 10,6 %, PID 4686.
+- Core: 11/11 funciones, 1 UE y 1 sesión.
+- Host: CPU 24 %, RAM 53 %.
+- UE `0x4601` en celda.
+- Chip «Datos de ejemplo» oculto.
+- Estado global **crítico por una alerta real**: la temperatura del SoC entre 92 y 95 °C.
+- Pruebas: 250 pasan (5 nuevas).
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1118,7 +1143,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan todas las pruebas (245 a fecha de este informe). Después, el servidor:
+Debe indicar que pasan todas las pruebas (250 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1163,8 +1188,8 @@ scripts/arrancar.sh
 
 Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si el puerto 8000 está ocupado, usa `NEMOTEL_PORT=8010 scripts/arrancar.sh`. Para datos de ejemplo sin laboratorio: `scripts/arrancar.sh --mock`. Para parar la pila: `scripts/parar.sh`.
 
-> [!warning] Si la pantalla dice «gNB detenido» con el gNB en marcha
-> `process-exporter` puede no ver procesos que arrancan después de él. Reinícialo: `docker compose -f deploy/compose.monitoring.yml restart process-exporter`.
+> [!warning] Si la pantalla dice «gNB detenido» con el gNB en marcha, o casi todo sale «sin datos»
+> Ambos casos están resueltos en la configuración (sección 4.29). Si aparecen con una pila arrancada antes del arreglo, recréala: `docker compose -f deploy/compose.monitoring.yml up -d`. La fila «Métricas del sistema (Prometheus)» de la tabla de comprobaciones indica si Prometheus no responde o no tiene muestras recientes.
 
 
 ## 10. Glosario
@@ -1207,6 +1232,7 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 - [x] Un gNB detenido muestra RAM y CPU como «sin datos», no como «0,0 correcto».
 - [x] Ventanas de tiempo, sincronización y datos reales en el frontend (Fase 5).
 - [x] Scripts de arranque y parada (Fase 6).
+- [x] El titular del aviso global nombra el indicador culpable cuando el problema está en una tarjeta (p. ej. «Servidor host: Temp. SoC a 93,4 °C»).
 
 ### Pendiente: GitHub y equipo
 
@@ -1225,7 +1251,10 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 ### Pendiente: Salud
 
 - [ ] Probar la tabla de UEs con tráfico real (SNR, BLER y bitrate con valores): hasta ahora solo se vio un UE sin tráfico.
-- [ ] Averiguar por qué `process-exporter` no vio los procesos que arrancaron después que él (dio «gNB detenido» con el gNB en marcha). Solución provisional: reiniciar ese contenedor.
+- [x] Falso «gNB detenido»: `process-exporter` no reclasificaba procesos que hacen `exec` (arm-lab, tmux, entrada del contenedor). Resuelto con `--recheck` (sección 4.29).
+- [x] Casi todo «sin datos» tras arrancar el equipo: el reloj saltó hacia atrás y Prometheus descartaba las muestras nuevas. Resuelto con `out_of_order_time_window: 30m` y una fila que lo detecta (sección 4.29).
+- [ ] Averiguar por qué el reloj del equipo arranca unos 11 minutos adelantado antes de sincronizar con NTP (posible desfase del reloj de la placa, RTC). Si el salto supera 30 min, Prometheus volverá a quedarse ciego hasta que el reloj lo alcance.
+- [ ] Temperatura del SoC entre 92 y 95 °C con el laboratorio en marcha (umbral crítico 85 °C): revisar refrigeración, carga o el umbral.
 - [ ] Decidir de dónde sale el IMSI de cada UE (el gNB no lo informa): otra fuente del core o mostrar solo el RNTI.
 - [ ] Revisar las «E/S de escritura» del gNB (hoy «No fiable»): usar otra fuente, por ejemplo el tamaño del fichero de log.
 - [ ] Decidir qué funciones de red del core se muestran en su tarjeta (CPU y RAM de AMF, SMF, UPF…).
@@ -1413,3 +1442,14 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Acceso a GitHub desde terminal:** con `gh` (`sudo apt install gh` y `gh auth login`, HTTPS y navegador), con un token personal de acceso limitado al repositorio (permiso Contents: lectura y escritura), o con SSH. El `git push` se hace desde el terminal del usuario porque el entorno de trabajo no tiene credenciales.
 - **Puertos:** el puerto 8000 estaba ocupado por otro `uvicorn` con datos de ejemplo («Address already in use»). El arranque con datos reales se hizo en el 8010 con `NEMOTEL_PORT=8010 scripts/arrancar.sh`. Para ver quién ocupa un puerto: `ss -ltnp | grep 8000`.
 - **Pendiente:** subir los commits (force-push), activar la protección de `main`, rellenar CODEOWNERS y probar la tabla de UEs con tráfico real (SNR, BLER y bitrate).
+
+### 2026-12-03 · Monitorización completa en vivo
+
+- **Síntoma:** solo se veían el UE y las cifras del core. Lo demás salía «sin datos» o «gNB detenido».
+- **Causa 1:** salto atrás del reloj al arrancar el equipo. Prometheus descartaba las muestras nuevas. **Arreglo:** `out_of_order_time_window: 30m` y una fila de comprobación de Prometheus.
+- **Causa 2:** `process-exporter` no reclasificaba procesos que hacen `exec` desde un script. **Arreglo:** `--recheck`, verificado con un proceso de prueba.
+- **Además:** el titular global nombra el indicador culpable de una tarjeta.
+- **Detalle:** sección 4.29.
+- **Pruebas:** 250 pasan.
+- **Alerta real:** el SoC está entre 92 y 95 °C con el laboratorio en marcha.
+- **Pendiente:** reiniciar el servidor del puerto 8000 para cargar el código nuevo; averiguar por qué el reloj arranca adelantado.

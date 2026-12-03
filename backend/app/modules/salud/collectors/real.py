@@ -58,6 +58,9 @@ GRUPOS_CORE = "5gc|mongod|open5gs-.*"
 # --- Consultas PromQL (probadas contra el laboratorio real) ---
 # Las de proceso y las de equipo llevan etiquetas distintas: al combinarlas hace falta on().
 Q_PROCESOS_UP = 'up{job="processes"}'
+# ¿Tiene Prometheus muestras recientes? Si responde pero esto sale vacío, está descartando las
+# muestras nuevas (lo típico tras un salto atrás del reloj del sistema): no es que todo esté parado.
+Q_PROM_MUESTRAS = 'count(up)'
 Q_NCORES = 'count(count(node_cpu_seconds_total{mode="idle"}) by (cpu))'
 Q_RAM_TOTAL = "node_memory_MemTotal_bytes"
 Q_HOST_CPU = '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[30s])))'
@@ -112,6 +115,7 @@ class Medidas:
     """Una lectura de Prometheus. Todo vale None si no se pudo medir."""
 
     prom_ok: bool = False
+    prom_fresco: bool = False  # responde y tiene muestras recientes
     procesos_ok: bool = False
     ncores: float | None = None
     ram_total: float | None = None
@@ -210,6 +214,7 @@ class _Lector:
 def _leer_prometheus(f: Fuentes, minutos: int) -> Medidas:
     lector = _Lector(f.prom)
     m = Medidas()
+    m.prom_fresco = lector.v(Q_PROM_MUESTRAS) is not None
     m.procesos_ok = lector.v(Q_PROCESOS_UP) == 1.0
     m.ncores = lector.v(Q_NCORES)
     m.ram_total = lector.v(Q_RAM_TOTAL)
@@ -235,6 +240,7 @@ def _leer_prometheus(f: Fuentes, minutos: int) -> Medidas:
         m.serie_core = lector.serie(S_CORE_SMF_UPF, minutos)
     m.serie_host = lector.serie(Q_HOST_CPU, minutos)
     m.prom_ok = not lector.caido
+    m.prom_fresco = m.prom_fresco and m.prom_ok
     return m
 
 
@@ -441,8 +447,8 @@ def _tarjeta_host(f, ahora, m, etiqueta) -> Tarjeta:
     if m.temp is not None:
         inds.append(_ind(f, ahora, "temp_soc", "Temp. SoC", m.temp, "°C", clave="host.temp_c"))
     else:
-        inds.append(_ind(f, ahora, "temp_soc", "Temp. SoC", None, estado=Estado.na if m.prom_ok else Estado.nodata,
-                         nota="Sin sensor en este equipo" if m.prom_ok else None))
+        inds.append(_ind(f, ahora, "temp_soc", "Temp. SoC", None, estado=Estado.na if m.prom_fresco else Estado.nodata,
+                         nota="Sin sensor en este equipo" if m.prom_fresco else None))
     inds.append(_ind(f, ahora, "enlace", "Enlace SFP+", None, estado=Estado.na, nota="No hay interfaz SFP+"))
     subtitulo = None
     if m.ncores is not None and ram_gb is not None:
@@ -464,8 +470,22 @@ _NA_ETIQUETAS = {
 }
 
 
+def _fila_prometheus(f, ahora, m) -> Comprobacion:
+    """Primera fila a propósito: si Prometheus falla, el titular global debe señalar la causa."""
+    if m.prom_fresco:
+        return _fila(f, ahora, "metricas_prometheus", "Métricas del sistema (Prometheus)", "Recibiendo", Estado.ok)
+    if not m.prom_ok:
+        detalle = "Prometheus no responde: comprueba la pila de monitorización (scripts/arrancar.sh)"
+    else:
+        detalle = ("Prometheus responde pero no tiene muestras recientes; suele deberse a un salto atrás "
+                   "del reloj del sistema (ver el informe, sección 11)")
+    return _fila(f, ahora, "metricas_prometheus", "Métricas del sistema (Prometheus)", None, Estado.nodata,
+                 detalle=detalle)
+
+
 def _comprobaciones(f, ahora, m, medicion, edad, fresco, core) -> TablaComprobaciones:
     filas = [
+        _fila_prometheus(f, ahora, m),
         _fila(f, ahora, "ram_gnb", "Uso de memoria gNB", _redondear(m.gnb_ram_pct),
               evaluar(m.gnb_ram_pct, f.umbrales.limite("gnb.ram_pct")), "%", clave="gnb.ram_pct"),
         _fila(f, ahora, "cpu_gnb", "CPU del gNB", _redondear(m.gnb_cpu_pct),
@@ -540,6 +560,24 @@ def _texto_fila(r: Comprobacion) -> tuple[str, str | None]:
     return titular, detalle
 
 
+def _texto_tarjeta(tarjeta: Tarjeta, estado: Estado) -> tuple[str, str | None]:
+    """(titular, detalle) de una tarjeta que no está en orden: nombra el indicador culpable."""
+    ind = next((i for i in tarjeta.indicators if i.state is estado), None)
+    if ind is None:
+        return f"{tarjeta.title} fuera de rango", None
+    if isinstance(ind.value, (int, float)):
+        cifra = _es(float(ind.value)) + (f" {ind.unit}" if ind.unit else "")
+        titular = f"{tarjeta.title}: {ind.label} a {cifra}"
+    else:
+        titular = f"{tarjeta.title}: {ind.label} sin datos" if estado is Estado.nodata else f"{tarjeta.title} fuera de rango"
+    t = ind.thresholds
+    detalle = None
+    if t and estado in (Estado.warning, Estado.critical) and t.warn is not None and t.crit is not None:
+        palabra = "aviso" if estado is Estado.warning else "crítico"
+        detalle = f"Umbral de {palabra} rebasado (aviso {_es(t.warn, 0)}, crítico {_es(t.crit, 0)})"
+    return titular, detalle
+
+
 def _resumen_global(tarjetas, filas, ues) -> ResumenGlobal:
     estados = [t.state for t in tarjetas] + [r.state for r in filas] + [u.state for u in ues]
     estado = peor(estados)
@@ -555,7 +593,7 @@ def _resumen_global(tarjetas, filas, ues) -> ResumenGlobal:
                 titular, detalle = f"UE {ue.rnti[2:]}: {ue.reason or 'fuera de rango'}", None
             else:
                 tarjeta = next(t for t in tarjetas if t.state is estado)
-                titular, detalle = f"{tarjeta.title} fuera de rango", None
+                titular, detalle = _texto_tarjeta(tarjeta, estado)
     return ResumenGlobal(
         state=estado,
         headline=titular,

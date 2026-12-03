@@ -229,3 +229,37 @@ class Historial(BaseModel):
     motivo: str | None = None
     registros: list[RegistroHist] = Field(default_factory=list)
     eventos: list[EventoHist] = Field(default_factory=list)
+
+
+class FicheroSesion(BaseModel):
+    nombre: str
+    bytes: int
+
+
+class SesionGuardada(BaseModel):
+    """Una sesión del laboratorio guardada por lab.sh (archivo.py)."""
+
+    id: str                    # «2026-12-03_203612»: fecha y hora local en que terminó
+    fin: datetime
+    ficheros: list[FicheroSesion]
+    registros: int             # intentos de registro en su ue.log
+    fallos: int
+    problemas: int             # líneas de ue.log con errores o avisos
+
+
+class SesionesGuardadas(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/sesiones."""
+
+    carpeta: str
+    existe: bool
+    sesiones: list[SesionGuardada] = Field(default_factory=list)
+
+
+class LineasFichero(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/sesiones/{sesion}/{fichero}: las últimas líneas que
+    cumplen el filtro."""
+
+    sesion: str
+    fichero: str
+    total: int                 # cuántas líneas cumplen el filtro
+    lineas: list[str]          # las últimas `limite` de ellas

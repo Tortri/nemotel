@@ -8,6 +8,7 @@ otras, se cambian con las variables, por ejemplo:
     NEMOTEL_OCUDU_DOCKER=~/Downloads/ocudu/docker       carpeta docker de OCUDU (core); por defecto,
                                                        ~/ocudu/docker, ~/Downloads/... o ~/Descargas/...
     NEMOTEL_UE_LOG=/tmp/ue.log                         log de srsue, si no es el `filename` de ue_zmq.conf
+    NEMOTEL_LAB_ARCHIVO                                sesiones guardadas por lab.sh (por defecto Logs/old)
     NEMOTEL_GNB_BIN, NEMOTEL_SRSUE_BIN                 ejecutables (por defecto «gnb» y «srsue»)
     NEMOTEL_SEGURIDAD_DB                               base de datos del historial
 
@@ -72,6 +73,7 @@ class AjustesSeguridad:
     gnb_bin: str = field(default_factory=lambda: os.getenv("NEMOTEL_GNB_BIN", "gnb"))        # con sudo, en /usr/local/bin
     ue_bin: str = field(default_factory=lambda: os.getenv("NEMOTEL_SRSUE_BIN", "srsue"))
     ue_log_env: str | None = field(default_factory=lambda: os.getenv("NEMOTEL_UE_LOG"))
+    archivo_env: str | None = field(default_factory=lambda: os.getenv("NEMOTEL_LAB_ARCHIVO"))
     ue_gateway: str = "10.45.1.1"   # ogstun: puerta de enlace del UE (lado UPF)
     ue_subred: str = "10.45.0.0/16"
     core_ip: str = "10.53.1.2"      # AMF y UPF
@@ -94,6 +96,12 @@ class AjustesSeguridad:
         if m and m.group(1).startswith("/"):
             return Path(m.group(1))
         return self.logs / "ue.log"
+
+
+    @property
+    def archivo(self) -> Path:
+        """Sesiones guardadas por lab.sh (una carpeta por sesión): NEMOTEL_LAB_ARCHIVO o Logs/old."""
+        return _ruta("NEMOTEL_LAB_ARCHIVO", self.logs / "old") if self.archivo_env else self.logs / "old"
 
 
 def get_ajustes() -> AjustesSeguridad:

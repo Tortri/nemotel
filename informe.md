@@ -9,7 +9,7 @@ actualizado: 2026-12-03
 # NEMOTEL · Informe de Salud: backend y frontend
 
 > [!abstract] Resumen
-> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (270 pruebas pasan).
+> NEMOTEL es una consola web de control para una red 5G privada de laboratorio (gNB OCUDU + Core Open5GS + UEs srsue). La pantalla de **Salud** está completa: backend FastAPI con contrato de datos, umbrales y evaluador de estados, fuente de datos de ejemplo y fuente real (Prometheus, WebSocket del gNB, métricas del core y `/proc`), pila de monitorización en Docker, frontend con ventanas de tiempo y sincronización, kit de arranque para que los compañeros desarrollen las otras pestañas, y scripts de arranque. Este informe explica qué contiene cada carpeta y cada fichero, cómo se conecta todo, las decisiones tomadas y lo que queda pendiente. La sección 13 recoge el registro de avance con las pruebas realizadas (273 pruebas pasan).
 
 > [!info] Estado a 2026-12-02
 > Hecho y verificado: fases 0 a 6 de Salud; probado con el laboratorio real (core, gNB y un UE). Pendiente: probar la tabla de UEs con tráfico real, subir el historial reescrito a GitHub (`git push --force-with-lease origin main`), proteger `main`, rellenar CODEOWNERS y repartir las pestañas Logs, Seguridad UE y Asistente (sección 11).
@@ -1017,6 +1017,29 @@ arrancar gNB y UE con `sudo`, el laboratorio estaba parado salvo el core).
 - El chip «Datos de ejemplo» ya no aparece con la fuente real.
 - Pruebas: 270 pasan.
 
+### 4.33 Revisión de la tarjeta gNB y de la inspección del proceso (2026-12-03)
+
+Se contrastó cada cifra con el sistema operativo, con el gNB en marcha (PID 4686, 16 núcleos, 15 GB):
+
+| Dato | NEMOTEL | Comprobación en el sistema | Resultado |
+|---|---|---|---|
+| RAM residente | 17,96 % (2,69 GB) | `VmRSS` 2 823 084 kB / `MemTotal` 15 708 444 kB = 17,97 % | Correcto |
+| CPU carga | 10,74 % (≈1,7 núcleos) | `/proc/<pid>/stat` durante 10 s: 1,73 núcleos = 10,78 % de 16 | Correcto |
+| Tendencia RAM (15 min) | 17,83 → 17,96 %, «+0,1 pp», línea casi plana | 31 puntos en 15 min; la RAM apenas varía | Correcto |
+| Hilos y política | 13 hilos, `SCHED_OTHER` | `/proc/<pid>/status` y `ps -o cls` (TS, sin prioridad RT) | Correcto |
+| Disco / | **51,04 %** | `df`: 48,39 % | **Corregido** |
+| Uptime | 36 min 37 s | `ps -o etimes`: 2197 s | Correcto (pero fallaba con el gNB parado) |
+| Reinicios en 24 h | **2** | Un solo arranque nuevo en la ventana | **Corregido** |
+
+**Disco.** La consulta usaba `1 − disponible / tamaño`, que cuenta como «usado» el ~5 % que el sistema reserva para root. Ahora se calcula como `df`: usado / (usado + disponible), con usado = tamaño − libre.
+
+**Reinicios y uptime.** Con el grupo sin procesos, `process-exporter` informa como hora de arranque el «tiempo cero» de Go (−62 135 596 800, el año 1). Prometheus guardaba la secuencia «arranque de las 10:15 → año 1 → arranque de las 20:17», y `changes()` la contaba como 2 reinicios. Además, con el gNB parado el uptime habría salido de miles de años.
+
+- **Arreglo:** las consultas filtran con `> 0` (los reinicios, con una subconsulta `[24h:15s]`), y con el gNB parado el uptime queda «sin datos».
+- **Comprobado contra el Prometheus real:** 1 reinicio, uptime igual a `ps` y disco igual a `df`.
+
+**Textos.** «Reinicios fortuitos» pasa a «Reinicios (24 h)» con la nota «Incluye paradas manuales», porque no se puede distinguir una caída de una parada voluntaria. Además, «1 reinicio» va ahora en singular. Pruebas: 273 pasan.
+
 ## 5. Cómo viaja una petición
 
 ```mermaid
@@ -1208,7 +1231,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Debe indicar que pasan todas las pruebas (270 a fecha de este informe). Después, el servidor:
+Debe indicar que pasan todas las pruebas (273 a fecha de este informe). Después, el servidor:
 
 ```bash
 uvicorn app.main:app --reload
@@ -1321,6 +1344,8 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 - [x] El tráfico pequeño se ve en kb/s y la interfaz ya no se queda con código antiguo en la caché del navegador (sección 4.31).
 - [x] Gráfica «Bajada total» de la tarjeta UEs: picos conservados, escala desde 0 y resumen con el pico (sección 4.32).
 - [x] Chip «Datos de ejemplo» visible con datos reales: corregido en CSS (sección 4.32).
+- [x] Tarjeta gNB e inspección del proceso contrastadas con el sistema; corregidos el disco, los reinicios y el uptime con el gNB parado (sección 4.33).
+- [ ] Distinguir caídas de paradas manuales en los reinicios (p. ej. leyendo el código de salida o el log del gNB).
 - [ ] Revisar con el navegador (no solo con el atributo) que los elementos ocultos lo están de verdad, como parte de las comprobaciones visuales.
 - [x] Falso «gNB detenido»: `process-exporter` no reclasificaba procesos que hacen `exec` (arm-lab, tmux, entrada del contenedor). Resuelto con `--recheck` (sección 4.29).
 - [x] Casi todo «sin datos» tras arrancar el equipo: el reloj saltó hacia atrás y Prometheus descartaba las muestras nuevas. Resuelto con `out_of_order_time_window: 30m` y una fila que lo detecta (sección 4.29).
@@ -1548,3 +1573,12 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Detectado y corregido:** el chip «Datos de ejemplo» se veía siempre por un conflicto de CSS con `hidden`.
 - **Verificado en vivo:** con ping (pico de 111 kb/s) y con `iperf3` (28,9 Mb/s).
 - **Pruebas:** 270 pasan. Detalle en la sección 4.32.
+
+### 2026-12-03 · Revisión de la tarjeta gNB y del proceso
+
+- **Coinciden con el sistema:** RAM, CPU, tendencia, hilos, política de planificación y uptime.
+- **Corregido el disco:** salía 51 % y `df` da 48,4 %, porque contaba el espacio reservado a root. Ahora se calcula como `df`.
+- **Corregidos los reinicios:** salían 2 y hubo 1. La «hora cero» que da `process-exporter` con el gNB parado contaba doble; ahora se filtra.
+- **Corregido el uptime con el gNB parado:** habría salido de miles de años; ahora queda «sin datos».
+- **Texto:** «Reinicios (24 h)», con la nota de que incluye las paradas manuales.
+- **Pruebas:** 273 pasan. Detalle en la sección 4.33.

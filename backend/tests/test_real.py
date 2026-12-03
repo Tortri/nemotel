@@ -537,3 +537,24 @@ def test_sin_trafico_en_la_ventana_el_resumen_lo_dice():
                                          (0.0004, "<1 kb/s"), (0.0, "0 kb/s")])
 def test_las_tasas_se_escriben_en_kbps_o_mbps(mbps, texto):
     assert real._tasa(mbps) == texto
+
+
+# --- proceso del gNB: uptime, reinicios y disco ---
+
+def test_un_gnb_detenido_no_tiene_uptime():
+    # Con el grupo vacío, process-exporter da la hora de arranque del año 1: no debe salir un uptime absurdo
+    r = construir(fuentes(prom=PrometheusFalso(Q_GNB_PROCS=0.0, Q_GNB_UPTIME=63_000_000_000.0)))
+    uptime = next(i for i in r.proceso.indicators if i.id == "uptime")
+    assert uptime.value is None and uptime.state is Estado.nodata
+
+
+def test_un_reinicio_se_escribe_en_singular_y_se_aclara_que_incluye_paradas_manuales():
+    r = construir(fuentes(prom=PrometheusFalso(Q_GNB_REINICIOS=1.0)))
+    ind = {i.id: i for i in r.proceso.indicators}
+    assert ind["uptime"].note == "1 reinicio en 24 h"
+    assert ind["reinicios"].label == "Reinicios (24 h)" and ind["reinicios"].note == "Incluye paradas manuales"
+
+
+def test_las_consultas_ignoran_la_hora_de_arranque_vacia_y_el_disco_se_calcula_como_df():
+    assert "> 0" in real.Q_GNB_UPTIME and "> 0)[24h:" in real.Q_GNB_REINICIOS
+    assert "node_filesystem_free_bytes" in real.Q_DISCO  # usado / (usado + disponible), como df

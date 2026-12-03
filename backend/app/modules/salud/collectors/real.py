@@ -64,16 +64,22 @@ Q_NCORES = 'count(count(node_cpu_seconds_total{mode="idle"}) by (cpu))'
 Q_RAM_TOTAL = "node_memory_MemTotal_bytes"
 Q_HOST_CPU = '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[30s])))'
 Q_HOST_RAM = "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
+# Uso del disco como lo calcula `df`: usado / (usado + disponible), con usado = tamaño - libre.
+# Así no cuenta como «usado» el ~5 % que el sistema reserva para root (con size, salía 51 % frente al 49 % de df).
 Q_DISCO = (
-    '100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})'
+    '100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / (node_filesystem_size_bytes{mountpoint="/"}'
+    ' - node_filesystem_free_bytes{mountpoint="/"} + node_filesystem_avail_bytes{mountpoint="/"}))'
 )
 Q_TEMP = "max(node_hwmon_temp_celsius)"
 Q_GNB_PROCS = 'sum(namedprocess_namegroup_num_procs{groupname="gnb"}) or vector(0)'
 Q_GNB_RAM_BYTES = 'sum(namedprocess_namegroup_memory_bytes{groupname="gnb",memtype="resident"})'
 Q_GNB_CPU_NUCLEOS = 'sum(rate(namedprocess_namegroup_cpu_seconds_total{groupname="gnb"}[30s]))'
 Q_GNB_HILOS = 'sum(namedprocess_namegroup_num_threads{groupname="gnb"})'
-Q_GNB_UPTIME = 'time() - min(namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"})'
-Q_GNB_REINICIOS = 'changes(namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"}[24h])'
+# Con el grupo sin procesos, process-exporter da como hora de arranque el «tiempo cero» de Go
+# (-62135596800, el año 1). Se filtra con `> 0`: si no, el uptime saldría de miles de años y cada parada
+# contaría como dos cambios (a cero y de vuelta), inflando los reinicios.
+Q_GNB_UPTIME = 'time() - min(namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"} > 0)'
+Q_GNB_REINICIOS = 'changes((namedprocess_namegroup_oldest_start_time_seconds{groupname="gnb"} > 0)[24h:15s])'
 Q_CORE_CPU_NUCLEOS = f'sum(rate(namedprocess_namegroup_cpu_seconds_total{{groupname=~"{GRUPOS_CORE}"}}[30s]))'
 Q_CORE_RAM_BYTES = (
     f'sum(namedprocess_namegroup_memory_bytes{{groupname=~"{GRUPOS_CORE}",memtype="resident"}})'
@@ -231,7 +237,7 @@ def _leer_prometheus(f: Fuentes, minutos: int) -> Medidas:
         m.gnb_reinicios = lector.v(Q_GNB_REINICIOS)
         if m.gnb_procs == 0:
             # Proceso detenido: no tiene RAM ni CPU que medir. Un 0 «correcto» engañaría (sin datos ≠ correcto)
-            m.gnb_ram_bytes = m.gnb_cpu_nucleos = m.gnb_hilos = None
+            m.gnb_ram_bytes = m.gnb_cpu_nucleos = m.gnb_hilos = m.gnb_uptime = None
         m.core_cpu_nucleos = lector.v(Q_CORE_CPU_NUCLEOS)
         m.core_ram_bytes = lector.v(Q_CORE_RAM_BYTES)
         m.core_funciones = lector.v(Q_CORE_FUNCIONES)
@@ -637,7 +643,7 @@ def _proceso(f, ahora, m, estado_ram) -> Proceso:
         hilos = int(m.gnb_hilos)
     reinicios = None if m.gnb_reinicios is None else int(m.gnb_reinicios)
     uptime_txt = None if m.gnb_uptime is None else _duracion(m.gnb_uptime)
-    nota_uptime = None if reinicios is None else f"{reinicios} reinicios en 24 h"
+    nota_uptime = None if reinicios is None else f"{reinicios} {'reinicio' if reinicios == 1 else 'reinicios'} en 24 h"
     nota_ram = None if m.gnb_ram_pct is None else f"{_es(m.gnb_ram_pct)} % de la RAM del equipo"
     return Proceso(
         name=f.proceso_gnb,
@@ -653,7 +659,9 @@ def _proceso(f, ahora, m, estado_ram) -> Proceso:
                  nota="No fiable: el log pasa por la caché de disco"),
             _ind(f, ahora, "uptime", "Uptime continuo", uptime_txt, nota=nota_uptime,
                  estado=Estado.ok if uptime_txt else Estado.nodata),
-            _ind(f, ahora, "reinicios", "Reinicios fortuitos", reinicios,
+            # No se distingue una caída de una parada manual: se cuentan todos los arranques nuevos
+            _ind(f, ahora, "reinicios", "Reinicios (24 h)", reinicios,
+                 nota="Incluye paradas manuales" if reinicios is not None else None,
                  estado=Estado.ok if reinicios is not None else Estado.nodata),
         ],
     )

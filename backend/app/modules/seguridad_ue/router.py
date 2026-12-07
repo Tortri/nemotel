@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 
 from ...core.config import get_settings
+from ...core.seguridad import _nombre_host, proteger  # noqa: F401  (_nombre_host: lo usan las pruebas)
 from . import reglas
 from .ajustes import get_ajustes
 from .collectors import mock
@@ -154,26 +155,8 @@ def reiniciar_contexto() -> None:
 
 # --- Protección de las rutas con efecto ---------------------------------------------------------
 
-HOSTS_LOCALES = {"127.0.0.1", "localhost", "::1"}
-
-
-def _nombre_host(cabecera: str) -> str:
-    """«127.0.0.1:8000» → «127.0.0.1»; «[::1]:8000» → «::1»."""
-    cabecera = cabecera.strip().lower()
-    if cabecera.startswith("["):
-        return cabecera[1 : cabecera.find("]")] if "]" in cabecera else cabecera
-    return cabecera.rsplit(":", 1)[0] if cabecera.count(":") == 1 else cabecera
-
-
-def proteger(request: Request) -> None:
-    cliente = request.client.host if request.client else ""
-    if cliente not in HOSTS_LOCALES or _nombre_host(request.headers.get("host", "")) not in HOSTS_LOCALES:
-        raise HTTPException(
-            status_code=403,
-            detail="Las acciones con efecto solo se aceptan desde este equipo: abre NEMOTEL en http://127.0.0.1:8000.",
-        )
-    if request.headers.get("x-nemotel") != "1":
-        raise HTTPException(status_code=403, detail="Falta la cabecera «X-Nemotel: 1» de la interfaz de NEMOTEL.")
+# proteger() vive en app/core/seguridad.py para que la usen todos los módulos con acciones
+# (Seguridad UE y Asistente). Se importa arriba; _nombre_host se reexporta para las pruebas.
 
 
 def _ejecutar(funcion) -> Respuesta:

@@ -272,11 +272,16 @@ def parar_simulador(request: Request) -> Respuesta:
 
 
 @router.post("/acciones/{accion}", response_model=Respuesta)
-def accionar(accion: Accion, ue: str, request: Request) -> Respuesta:
+def accionar(accion: Accion, ue: str, request: Request, forzar: bool = False) -> Respuesta:
     """Ejecuta sobre un UE la acción que se le recomienda ahora mismo (/acciones/bloquear?ue=…).
 
     Solo se acepta la recomendación vigente y ejecutable: si ha cambiado desde que se pintó la
     pantalla, se rechaza con 409 en vez de hacer otra cosa.
+
+    Con `forzar=true` se acepta también una acción que las reglas no recomiendan ahora, porque el
+    operador la ha confirmado expresamente (lo usa el Asistente). Sigue haciendo falta todo lo demás:
+    el control activado, que la política no sea «solo avisar» y que sea el UE del laboratorio. Queda
+    en el historial como forzada.
     """
     proteger(request)
     c = contexto()
@@ -292,16 +297,26 @@ def accionar(accion: Accion, ue: str, request: Request) -> Respuesta:
         raise HTTPException(status_code=404, detail=f"UE '{ue}' no encontrado")
     evaluado = reglas.evaluar(obs, modo, c.source, *c.disponibles())
     rec = evaluado.recomendacion
-    if rec is None or rec.accion is not accion:
-        actual = rec.accion.value if rec else "ninguna"
+    recomendada = rec is not None and rec.accion is accion
+    actual = rec.accion.value if rec else "ninguna"
+    if not recomendada and not forzar:
         raise HTTPException(
             status_code=409,
             detail=f"Ahora no se recomienda «{accion.value}» para este UE (recomendación actual: {actual}).",
         )
-    if not rec.ejecutable:
+    if recomendada and not rec.ejecutable:
         raise HTTPException(status_code=409, detail=rec.nota or "Esta acción no se puede ejecutar ahora.")
+    if not recomendada:
+        # Forzada: las mismas condiciones que hacen ejecutable una recomendación, salvo la recomendación
+        if accion is Accion.vigilar:
+            raise HTTPException(status_code=409, detail="«vigilar» no es una acción que se ejecute.")
+        if not obs.controlable:
+            raise HTTPException(status_code=409, detail=reglas.NOTA_NO_CONTROLABLE)
 
-    motivo = "; ".join(f.titulo for f in evaluado.factores) or rec.motivo
+    motivo = "; ".join(f.titulo for f in evaluado.factores) or (rec.motivo if rec else "")
+    if not recomendada:
+        motivo = f"forzado por el operador; las reglas recomendaban: {actual}" + (f" ({motivo})" if motivo else "")
+        c.historial.evento("accion", f"{accion.value} forzado por el operador (recomendación: {actual})", ue=ue)
     if accion is Accion.limitar:
         return _ejecutar(lambda: c.lab.limitar(ue, obs.imsi))
     if accion is Accion.bloquear:

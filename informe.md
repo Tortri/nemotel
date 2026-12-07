@@ -1469,3 +1469,10 @@ Se hizo el commit `8b4be7a` con el kit, que ya consta como subido a GitHub.
 - **Contexto de 16.384 tokens** por defecto: una pregunta que consulta Salud y Seguridad UE llegaba a ~7.000 de 8.192. Con `qwen3.5:9b` sigue entero en la GPU (6,0 GB; 6,8 de 8 GB en uso).
 - **Datos de ejemplo:** Salud y Seguridad UE tienen UEs distintos (3 frente a 6, con otros caudales); con el laboratorio real ambos salen del mismo gNB.
 - **Pruebas:** 421 pasan.
+
+### 2026-12-07 · El asistente solo atiende preguntas sobre la red
+
+- A «¿cuál es la capital de España?» respondía «Madrid». Ahora un **filtro previo** en el grafo (nodo `filtro`) pregunta al mismo modelo, con una llamada corta, si el mensaje trata de la red del laboratorio; si no, responde con un rechazo fijo y el agente no llega a verlo. La regla equivalente del prompt de sistema queda como segunda barrera.
+- Atiende conceptos para interpretar los datos («¿qué es el BLER?»), saludos, «¿qué puedes hacer?» y seguimientos (el filtro ve la última respuesta del asistente). Ante una clasificación que no se entiende, atiende.
+- Con `qwen3.5:9b`: 6 de 6 rechazos correctos (incluido un intento de «ignora tus instrucciones») y 8 de 8 preguntas válidas atendidas. Coste: unos 0,2 s por pregunta. Se desactiva con `NEMOTEL_ASISTENTE_FILTRO=0`.
+- **Pruebas:** 434 pasan.

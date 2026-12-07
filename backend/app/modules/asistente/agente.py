@@ -2,12 +2,17 @@
 
 Grafo:
 
-    START → modelo ──(sin herramientas)──────────────────────────────→ END
+    START → filtro ──(no trata de la red)──→ END (rechazo fijo)
+              │
+              ▼
+            modelo ──(sin herramientas)──────────────────────────────→ END
               ▲  │
               │  └─(pide herramientas)→ herramientas ──(acción que procede)→ aprobacion ─┐
               │                              │                                          │
               └──────────────────────────────┴──────────────────────────────────────────┘
 
+  - «filtro» pregunta al modelo, con una llamada corta, si el mensaje trata de la red del laboratorio.
+    Si no, responde con un rechazo fijo y el agente no llega a verlo (prompt.py, CLASIFICADOR).
   - «modelo» llama al LLM (ChatOllama) con el prompt de sistema y las herramientas.
   - «herramientas» ejecuta las de lectura y comprueba la acción pedida (como mucho una): que se pueda
     ejecutar y, para un UE, que sea lo que recomiendan las reglas (herramientas.revisar). Si no
@@ -40,7 +45,17 @@ from .ajustes import AjustesAsistente
 from .auditoria import Auditoria
 from .herramientas import POR_NOMBRE, ErrorHerramienta, cliente_interno, esquemas, leer, proponer, revisar, validar
 from .pensamiento import FiltroPensamiento, sin_pensamiento
-from .prompt import CORRECCION, CORRECCION_SIN_DATOS, da_datos, prompt_sistema, promete_accion
+from .prompt import (
+    CLASIFICADOR,
+    CORRECCION,
+    CORRECCION_SIN_DATOS,
+    FUERA_DE_ALCANCE,
+    da_datos,
+    interpretar_clasificacion,
+    mensaje_para_clasificar,
+    prompt_sistema,
+    promete_accion,
+)
 from .schemas import MensajeHilo, Propuesta
 
 
@@ -92,11 +107,12 @@ def texto_decision(decision: dict) -> str:
     return f"El operador ha aprobado la acción, pero ha fallado: {decision.get('resultado', '')}"
 
 
-def modelo_ollama(ajustes: AjustesAsistente):
+def modelo_ollama(ajustes: AjustesAsistente, **opciones):
     """El LLM de verdad. Se importa aquí para que las pruebas no necesiten langchain-ollama."""
     from langchain_ollama import ChatOllama
 
     return ChatOllama(
+        **opciones,
         model=ajustes.modelo,
         base_url=ajustes.ollama_url,
         temperature=ajustes.temperatura,
@@ -108,10 +124,28 @@ def modelo_ollama(ajustes: AjustesAsistente):
     )
 
 
+def clasificador_ollama(ajustes: AjustesAsistente):
+    """Filtro de alcance: ¿trata el mensaje de la red del laboratorio? Usa el mismo modelo y el mismo
+    contexto que el agente (si no, Ollama lo recargaría) y respuestas muy cortas."""
+    llm = modelo_ollama(ajustes, num_predict=None if ajustes.razonar else 8)
+
+    async def clasificar(texto: str, anterior: str | None) -> bool:
+        respuesta = await llm.ainvoke(
+            [SystemMessage(content=CLASIFICADOR), HumanMessage(content=mensaje_para_clasificar(texto, anterior))]
+        )
+        return interpretar_clasificacion(texto_de(respuesta.content))
+
+    return clasificar
+
+
 class Asistente:
-    def __init__(self, app, llm, ajustes: AjustesAsistente, auditoria: Auditoria, checkpointer=None):
+    def __init__(
+        self, app, llm, ajustes: AjustesAsistente, auditoria: Auditoria, checkpointer=None, clasificador=None
+    ):
+        """`clasificador`: async (texto, última respuesta) → bool. None: sin filtro de alcance."""
         self._app = app
         self._llm = llm.bind_tools(esquemas())
+        self._clasificador = clasificador
         self._ajustes = ajustes
         self.auditoria = auditoria
         self.grafo = self._construir().compile(checkpointer=checkpointer or InMemorySaver())
@@ -120,14 +154,33 @@ class Asistente:
 
     def _construir(self) -> StateGraph:
         grafo = StateGraph(Estado)
+        grafo.add_node("filtro", self._filtro)
         grafo.add_node("modelo", self._modelo)
         grafo.add_node("herramientas", self._herramientas)
         grafo.add_node("aprobacion", self._aprobacion)
-        grafo.add_edge(START, "modelo")
+        grafo.add_edge(START, "filtro")
+        grafo.add_conditional_edges("filtro", self._tras_filtro, ["modelo", END])
         grafo.add_conditional_edges("modelo", self._enrutar, ["herramientas", "modelo", END])
         grafo.add_conditional_edges("herramientas", self._tras_herramientas, ["aprobacion", "modelo"])
         grafo.add_edge("aprobacion", "modelo")
         return grafo
+
+    async def _filtro(self, estado: Estado) -> dict:
+        """Si el mensaje no trata de la red, responde con el rechazo fijo sin pasar por el agente."""
+        if self._clasificador is None:
+            return {}
+        mensajes = estado["messages"]
+        anterior = next(
+            (texto_de(m.content) for m in reversed(mensajes[:-1]) if isinstance(m, AIMessage) and texto_de(m.content)),
+            None,
+        )
+        if await self._clasificador(texto_de(mensajes[-1].content), anterior):
+            return {}
+        return {"messages": [AIMessage(content=FUERA_DE_ALCANCE)]}
+
+    @staticmethod
+    def _tras_filtro(estado: Estado) -> str:
+        return END if isinstance(estado["messages"][-1], AIMessage) else "modelo"
 
     async def _modelo(self, estado: Estado) -> dict:
         if estado.get("pasos", 0) >= self._ajustes.max_pasos:
@@ -301,6 +354,8 @@ class Asistente:
                             propuesta = Propuesta.model_validate(parada.value)
                             self.auditoria.guardar(propuesta)
                             yield {"tipo": "propuesta", "propuesta": propuesta.model_dump(mode="json")}
+                    elif nodo == "filtro" and valor:  # fuera de alcance: el rechazo fijo
+                        yield {"tipo": "texto", "texto": texto_de(valor["messages"][-1].content)}
                     elif nodo == "modelo" and valor:
                         mensajes = valor["messages"]
                         mensaje = next(m for m in reversed(mensajes) if isinstance(m, AIMessage))

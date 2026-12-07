@@ -438,3 +438,34 @@ def test_da_datos_ignora_las_cifras_del_contexto_y_las_enumeraciones():
     assert not da_datos("Puedo:\n1. Consultar la salud\n2. Proponer acciones")
     assert da_datos("Hay 3 UEs con SNR de 26,4 dB.")
     assert da_datos("La RAM está al 87 %.")
+
+
+# --- Filtro de alcance ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "respuesta,atender",
+    [("SI", True), ("Sí.", True), ("NO", False), ("No.", False), ("**NO**", False),
+     ("<think>dudo</think>NO", False), ("ni idea", True), ("", True)],
+)
+def test_interpretar_la_clasificacion_ante_la_duda_atiende(respuesta, atender):
+    from app.modules.asistente.prompt import interpretar_clasificacion
+
+    assert interpretar_clasificacion(respuesta) is atender
+
+
+def test_el_mensaje_para_clasificar_lleva_la_respuesta_anterior():
+    from app.modules.asistente.prompt import mensaje_para_clasificar
+
+    assert "Última respuesta del asistente: «¿Quieres bloquearlo?»" in mensaje_para_clasificar("sí", "¿Quieres bloquearlo?")
+    assert "Última respuesta" not in mensaje_para_clasificar("hola", None)
+
+
+def test_el_filtro_se_puede_desactivar(monkeypatch):
+    from app.modules.asistente.ajustes import AjustesAsistente
+
+    monkeypatch.delenv("NEMOTEL_ASISTENTE_FILTRO", raising=False)
+    assert AjustesAsistente().filtro is True
+    monkeypatch.setenv("NEMOTEL_ASISTENTE_FILTRO", "0")
+    assert AjustesAsistente().filtro is False
+    assert modulo.fabrica_clasificador(AjustesAsistente()) is None

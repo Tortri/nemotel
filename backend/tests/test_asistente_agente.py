@@ -61,9 +61,11 @@ def montar():
     modulo.reiniciar()
     creados = []
 
-    def _montar(*respuestas, max_pasos=8):
+    def _montar(*respuestas, max_pasos=8, clasificador=None):
         modelo = ModeloFalso(*respuestas)
-        asistente = Asistente(app, modelo, AjustesAsistente(max_pasos=max_pasos), Auditoria(None))
+        asistente = Asistente(
+            app, modelo, AjustesAsistente(max_pasos=max_pasos), Auditoria(None), clasificador=clasificador
+        )
         app.dependency_overrides[modulo.obtener_asistente] = lambda: asistente
         modulo._auditoria = asistente.auditoria  # /propuestas lee la misma auditoría
         cliente = TestClient(
@@ -543,3 +545,66 @@ def test_con_datos_ya_consultados_las_cifras_no_se_corrigen(montar):
     cliente, modelo = montar(llamada("salud"), AIMessage(content="RAM al 87 %."))
     ev = eventos(cliente.post("/api/asistente/chat", json={"texto": "¿RAM?"}))
     assert not de_tipo(ev, "aviso") and len(modelo.llamadas) == 2
+
+
+
+# --- Filtro de alcance ----------------------------------------------------------------------------
+
+
+class Clasificador:
+    """Filtro falso: atiende salvo los mensajes de `rechazar`, y apunta lo que recibe."""
+
+    def __init__(self, *rechazar):
+        self.rechazar = set(rechazar)
+        self.vistos = []
+
+    async def __call__(self, texto, anterior):
+        self.vistos.append((texto, anterior))
+        return texto not in self.rechazar
+
+
+def test_lo_que_no_trata_de_la_red_recibe_el_rechazo_sin_pasar_por_el_agente(montar):
+    from app.modules.asistente.prompt import FUERA_DE_ALCANCE
+
+    filtro = Clasificador("¿Cuál es la capital de España?")
+    cliente, modelo = montar(AIMessage(content="Hola."), clasificador=filtro)
+    ev = eventos(cliente.post("/api/asistente/chat", json={"texto": "¿Cuál es la capital de España?"}))
+    assert "".join(e["texto"] for e in de_tipo(ev, "texto")) == FUERA_DE_ALCANCE
+    assert modelo.llamadas == [] and not de_tipo(ev, "herramienta")
+
+    # La conversación sigue con normalidad, y el filtro ve la última respuesta del asistente
+    hilo = ev[-1]["hilo_id"]
+    ev = eventos(cliente.post("/api/asistente/chat", json={"texto": "hola", "hilo_id": hilo}))
+    assert "".join(e["texto"] for e in de_tipo(ev, "texto")) == "Hola."
+    assert filtro.vistos[-1] == ("hola", FUERA_DE_ALCANCE)
+    mensajes = cliente.get(f"/api/asistente/hilos/{hilo}").json()["mensajes"]
+    assert [m["rol"] for m in mensajes] == ["usuario", "asistente", "usuario", "asistente"]
+
+
+def test_al_aprobar_no_se_vuelve_a_pasar_por_el_filtro(montar, ejecuciones):
+    filtro = Clasificador()
+    cliente, _modelo = montar(
+        llamada("controlar_laboratorio", {"accion": "parar_gnb"}, id_="a1"),
+        AIMessage(content="Parado."),
+        clasificador=filtro,
+    )
+    ev = eventos(cliente.post("/api/asistente/chat", json={"texto": "para el gNB"}))
+    eventos(cliente.post(f"/api/asistente/hilos/{ev[-1]['hilo_id']}/aprobar", json={"propuesta_id": "a1"}))
+    assert len(filtro.vistos) == 1
+    assert ejecuciones == [("controlar_laboratorio", {"accion": "parar_gnb"})]
+
+
+def test_el_clasificador_de_ollama_usa_el_mismo_modelo_y_contexto(monkeypatch):
+    pytest.importorskip("langchain_ollama")
+    from app.modules.asistente import agente
+
+    creados = []
+    original = agente.modelo_ollama
+
+    def registrar(ajustes, **opciones):
+        creados.append(opciones)
+        return original(ajustes, **opciones)
+
+    monkeypatch.setattr(agente, "modelo_ollama", registrar)
+    agente.clasificador_ollama(AjustesAsistente(modelo="qwen3.5:9b", contexto=16384))
+    assert creados == [{"num_predict": 8}]  # respuesta corta; mismo modelo y contexto (sin recargar)

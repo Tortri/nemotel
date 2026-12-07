@@ -66,6 +66,15 @@ def fabrica_modelo(ajustes):
     return modelo_ollama(ajustes)
 
 
+def fabrica_clasificador(ajustes):
+    """El filtro de alcance (None si está desactivado). Las pruebas lo sustituyen."""
+    if not ajustes.filtro:
+        return None
+    from .agente import clasificador_ollama
+
+    return clasificador_ollama(ajustes)
+
+
 def obtener_asistente(request: Request):
     global _asistente
     if _asistente is None:
@@ -78,7 +87,9 @@ def obtener_asistente(request: Request):
         from .agente import Asistente
 
         ajustes = get_ajustes()
-        _asistente = Asistente(request.app, fabrica_modelo(ajustes), ajustes, auditoria())
+        _asistente = Asistente(
+            request.app, fabrica_modelo(ajustes), ajustes, auditoria(), clasificador=fabrica_clasificador(ajustes)
+        )
     return _asistente
 
 

@@ -1,0 +1,352 @@
+"""El agente del Asistente, hecho con LangGraph.
+
+Grafo:
+
+    START → modelo ──(sin herramientas)──────────────────────────────→ END
+              ▲  │
+              │  └─(pide herramientas)→ herramientas ──(acción que procede)→ aprobacion ─┐
+              │                              │                                          │
+              └──────────────────────────────┴──────────────────────────────────────────┘
+
+  - «modelo» llama al LLM (ChatOllama) con el prompt de sistema y las herramientas.
+  - «herramientas» ejecuta las de lectura y comprueba la acción pedida (como mucho una): que se pueda
+    ejecutar y, para un UE, que sea lo que recomiendan las reglas (herramientas.revisar). Si no
+    procede, el modelo recibe el motivo y no hay tarjeta.
+  - «aprobacion» se DETIENE con interrupt(propuesta). El grafo queda en pausa (guardado por el
+    checkpointer) hasta que el router lo reanuda con Command(resume=decisión). La decisión la toma el
+    operador y la acción la ejecuta el router, no el grafo: el modelo nunca tiene en la mano nada que
+    tenga efecto real.
+
+Al reanudar, LangGraph vuelve a ejecutar el nodo interrumpido desde el principio. Por eso la espera
+está sola en su nodo: las lecturas y la comprobación previa no se repiten (tras bloquear un UE, la
+recomendación ya habrá cambiado), y el id de la propuesta es el de la llamada a la herramienta.
+
+Las conversaciones se guardan en memoria (InMemorySaver): se pierden al reiniciar el backend.
+Lo que sí persiste es el registro de propuestas (auditoria.py).
+"""
+
+import uuid
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from langchain_core.messages import AIMessage, AIMessageChunk, AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.types import Command, interrupt
+from typing_extensions import TypedDict
+
+from .ajustes import AjustesAsistente
+from .auditoria import Auditoria
+from .herramientas import POR_NOMBRE, ErrorHerramienta, cliente_interno, esquemas, leer, proponer, revisar, validar
+from .pensamiento import FiltroPensamiento, sin_pensamiento
+from .prompt import CORRECCION, CORRECCION_SIN_DATOS, da_datos, prompt_sistema, promete_accion
+from .schemas import MensajeHilo, Propuesta
+
+
+AUTOR_CORRECCION = "nemotel"  # nombre de los avisos del sistema al modelo (no se muestran al operador)
+
+
+class Estado(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+    pasos: int  # vueltas del modelo en el mensaje actual
+    corregido: bool  # ya se le avisó de una «propuesta fantasma» en este mensaje
+    propuesta: dict | None  # acción que espera al operador (nodo «aprobacion»)
+
+
+def texto_de(contenido: Any) -> str:
+    """El contenido de un mensaje puede ser texto o una lista de bloques: devuelve solo el texto."""
+    if isinstance(contenido, str):
+        return contenido
+    if isinstance(contenido, list):
+        return "".join(b if isinstance(b, str) else str(b.get("text", "")) for b in contenido if b)
+    return ""
+
+
+RESULTADO_ANTERIOR = (
+    "(Resultado de una pregunta anterior, omitido para ahorrar contexto: los datos ya no están al día. "
+    "Si los necesitas, vuelve a consultar la herramienta.)"
+)
+
+
+def para_el_modelo(mensajes: list[AnyMessage]) -> list[AnyMessage]:
+    """Lo que ve el modelo: los resultados de herramientas de preguntas anteriores se sustituyen por
+    una nota (pesan unos 2.000 tokens cada uno y llenarían el contexto en pocas preguntas). Se
+    conservan las respuestas del modelo, para que no pierda el hilo, y los resultados de la pregunta
+    actual. El historial guardado no cambia."""
+    ultima = max(
+        (i for i, m in enumerate(mensajes) if isinstance(m, HumanMessage) and m.name != AUTOR_CORRECCION),
+        default=0,
+    )
+    return [
+        m.model_copy(update={"content": RESULTADO_ANTERIOR}) if i < ultima and isinstance(m, ToolMessage) else m
+        for i, m in enumerate(mensajes)
+    ]
+
+
+def texto_decision(decision: dict) -> str:
+    if not decision.get("aprobada"):
+        return "El operador ha RECHAZADO la acción. No se ha ejecutado nada."
+    if decision.get("ok"):
+        return f"El operador ha aprobado la acción y se ha ejecutado: {decision.get('resultado', '')}"
+    return f"El operador ha aprobado la acción, pero ha fallado: {decision.get('resultado', '')}"
+
+
+def modelo_ollama(ajustes: AjustesAsistente):
+    """El LLM de verdad. Se importa aquí para que las pruebas no necesiten langchain-ollama."""
+    from langchain_ollama import ChatOllama
+
+    return ChatOllama(
+        model=ajustes.modelo,
+        base_url=ajustes.ollama_url,
+        temperature=ajustes.temperatura,
+        num_ctx=ajustes.contexto,
+        # reasoning=True: Ollama devuelve el razonamiento aparte (no llega al texto del operador)
+        reasoning=ajustes.razonar,
+        # Token (Ollama en otra máquina, detrás de un proxy) y tiempo máximo de cada respuesta
+        client_kwargs={"headers": ajustes.cabeceras_ollama, "timeout": ajustes.ollama_timeout},
+    )
+
+
+class Asistente:
+    def __init__(self, app, llm, ajustes: AjustesAsistente, auditoria: Auditoria, checkpointer=None):
+        self._app = app
+        self._llm = llm.bind_tools(esquemas())
+        self._ajustes = ajustes
+        self.auditoria = auditoria
+        self.grafo = self._construir().compile(checkpointer=checkpointer or InMemorySaver())
+
+    # --- grafo -------------------------------------------------------------------------------
+
+    def _construir(self) -> StateGraph:
+        grafo = StateGraph(Estado)
+        grafo.add_node("modelo", self._modelo)
+        grafo.add_node("herramientas", self._herramientas)
+        grafo.add_node("aprobacion", self._aprobacion)
+        grafo.add_edge(START, "modelo")
+        grafo.add_conditional_edges("modelo", self._enrutar, ["herramientas", "modelo", END])
+        grafo.add_conditional_edges("herramientas", self._tras_herramientas, ["aprobacion", "modelo"])
+        grafo.add_edge("aprobacion", "modelo")
+        return grafo
+
+    async def _modelo(self, estado: Estado) -> dict:
+        if estado.get("pasos", 0) >= self._ajustes.max_pasos:
+            aviso = "He hecho demasiadas consultas para esta pregunta sin llegar a una respuesta. ¿Puedes concretarla?"
+            return {"messages": [AIMessage(content=aviso)]}
+        respuesta = await self._llm.ainvoke([SystemMessage(content=prompt_sistema()), *para_el_modelo(estado["messages"])])
+        cambios = {"messages": [respuesta], "pasos": estado.get("pasos", 0) + 1}
+        if respuesta.tool_calls or estado.get("corregido"):
+            return cambios
+        # Como mucho una corrección por pregunta
+        texto = sin_pensamiento(texto_de(respuesta.content))
+        correccion = None
+        if promete_accion(texto) and not self._hubo_accion(estado["messages"]):
+            correccion = CORRECCION  # dice que ha propuesto algo sin llamar a la herramienta
+        elif da_datos(texto) and not self._consulto(estado["messages"]):
+            correccion = CORRECCION_SIN_DATOS  # da cifras sin haber consultado nada
+        if correccion:
+            aviso = HumanMessage(content=correccion, name=AUTOR_CORRECCION, id=uuid.uuid4().hex)
+            cambios.update(messages=[respuesta, aviso], corregido=True)
+        return cambios
+
+    @staticmethod
+    def _consulto(mensajes) -> bool:
+        """¿Se ha consultado alguna herramienta desde el último mensaje del operador?"""
+        for m in reversed(mensajes):
+            if isinstance(m, HumanMessage) and m.name != AUTOR_CORRECCION:
+                return False
+            if isinstance(m, ToolMessage):
+                return True
+        return False
+
+    @staticmethod
+    def _hubo_accion(mensajes) -> bool:
+        """¿Se llamó a una herramienta de acción desde el último mensaje del operador?"""
+        for m in reversed(mensajes):
+            if isinstance(m, HumanMessage) and m.name != AUTOR_CORRECCION:
+                return False
+            if isinstance(m, AIMessage) and any(
+                (h := POR_NOMBRE.get(c["name"])) and h.tipo == "accion" for c in m.tool_calls
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _enrutar(estado: Estado) -> str:
+        ultimo = estado["messages"][-1]
+        if isinstance(ultimo, HumanMessage):  # corrección: el modelo vuelve a contestar
+            return "modelo"
+        return "herramientas" if isinstance(ultimo, AIMessage) and ultimo.tool_calls else END
+
+    async def _herramientas(self, estado: Estado, config) -> dict:
+        """Ejecuta las lecturas y comprueba la acción pedida (como mucho una). Si la acción procede,
+        la deja en estado["propuesta"] para el nodo «aprobacion»; si no, el modelo recibe el motivo."""
+        hilo_id = config["configurable"]["thread_id"]
+        llamadas = estado["messages"][-1].tool_calls
+        anteriores = [texto_de(m.content) for m in estado["messages"] if isinstance(m, ToolMessage)]
+        salida: dict[str, str] = {}
+        propuesta = None
+
+        async with cliente_interno(self._app) as cliente:
+            acciones = [c for c in llamadas if (h := POR_NOMBRE.get(c["name"])) and h.tipo == "accion"]
+            for sobrante in acciones[1:]:
+                salida[sobrante["id"]] = "Solo se puede proponer una acción cada vez: propón esta cuando se resuelva la anterior."
+            if acciones:
+                llamada = acciones[0]
+                try:
+                    herramienta, args = validar(llamada["name"], llamada["args"])
+                except ErrorHerramienta as error:
+                    salida[llamada["id"]] = str(error)
+                else:
+                    revision = await revisar(cliente, herramienta, args, anteriores)
+                    if revision.procede:
+                        propuesta = proponer(herramienta, args, llamada["id"], hilo_id, revision.aviso)
+                        propuesta = propuesta.model_dump(mode="json")
+                    else:
+                        salida[llamada["id"]] = revision.mensaje
+
+            for llamada in llamadas:
+                if llamada["id"] in salida or (propuesta and llamada["id"] == propuesta["id"]):
+                    continue
+                try:
+                    herramienta, args = validar(llamada["name"], llamada["args"])
+                except ErrorHerramienta as error:
+                    salida[llamada["id"]] = str(error)
+                    continue
+                salida[llamada["id"]] = await leer(cliente, herramienta, args)
+
+        mensajes = [
+            ToolMessage(content=salida[c["id"]], tool_call_id=c["id"], name=c["name"]) for c in llamadas if c["id"] in salida
+        ]
+        return {"messages": mensajes, "propuesta": propuesta}
+
+    @staticmethod
+    def _tras_herramientas(estado: Estado) -> str:
+        return "aprobacion" if estado.get("propuesta") else "modelo"
+
+    async def _aprobacion(self, estado: Estado) -> dict:
+        """Espera la decisión del operador. Al reanudar, LangGraph vuelve a ejecutar solo este nodo:
+        la comprobación previa no se repite (tras bloquear, la recomendación ya habrá cambiado)."""
+        propuesta = estado["propuesta"]
+        decision = interrupt(propuesta)
+        respuesta = ToolMessage(
+            content=texto_decision(decision), tool_call_id=propuesta["id"], name=propuesta["herramienta"]
+        )
+        return {"messages": [respuesta], "propuesta": None}
+
+    # --- uso desde el router -------------------------------------------------------------------
+
+    def _config(self, hilo_id: str) -> dict:
+        return {"configurable": {"thread_id": hilo_id}, "recursion_limit": 4 * self._ajustes.max_pasos + 4}
+
+    async def conversar(self, hilo_id: str, texto: str) -> AsyncIterator[dict]:
+        entrada = {"messages": [HumanMessage(content=texto, id=uuid.uuid4().hex)], "pasos": 0, "corregido": False, "propuesta": None}
+        async for evento in self._correr(entrada, hilo_id):
+            yield evento
+
+    async def reanudar(self, hilo_id: str, decision: dict) -> AsyncIterator[dict]:
+        async for evento in self._correr(Command(resume=decision), hilo_id, consulto=True):
+            yield evento
+
+    async def pendiente(self, hilo_id: str) -> Propuesta | None:
+        """La propuesta que espera al operador en este hilo, si hay alguna."""
+        instantanea = await self.grafo.aget_state(self._config(hilo_id))
+        for tarea in instantanea.tasks:
+            for parada in tarea.interrupts:
+                return Propuesta.model_validate(parada.value)
+        return None
+
+    async def mensajes(self, hilo_id: str) -> list[MensajeHilo]:
+        instantanea = await self.grafo.aget_state(self._config(hilo_id))
+        resultado = []
+        for m in (instantanea.values or {}).get("messages", []):
+            if isinstance(m, HumanMessage) and m.name == AUTOR_CORRECCION:
+                continue
+            if isinstance(m, HumanMessage):
+                resultado.append(MensajeHilo(rol="usuario", texto=texto_de(m.content)))
+            elif isinstance(m, AIMessage) and sin_pensamiento(texto_de(m.content)):
+                resultado.append(MensajeHilo(rol="asistente", texto=sin_pensamiento(texto_de(m.content))))
+            elif isinstance(m, ToolMessage):
+                resultado.append(MensajeHilo(rol="herramienta", texto=texto_de(m.content)[:500], nombre=m.name))
+        return resultado
+
+    async def _correr(self, entrada, hilo_id: str, consulto: bool = False) -> AsyncIterator[dict]:
+        """Ejecuta el grafo y traduce lo que pasa a los eventos del contrato (schemas.py).
+
+        Mientras el modelo no haya consultado ninguna herramienta en esta pregunta (`consulto`), su texto
+        se retiene en vez de enviarse a trozos: si da cifras sin consultar, se le corrige y ese texto
+        (posiblemente inventado) no llega nunca a la pantalla. Al reanudar tras una aprobación ya hay
+        datos, así que se envía a trozos desde el principio."""
+        hubo_tokens = False
+        retenido = ""
+        filtro = FiltroPensamiento()  # por si el modelo escribe su razonamiento dentro del texto
+        try:
+            async for modo, datos in self.grafo.astream(
+                entrada, self._config(hilo_id), stream_mode=["messages", "updates"]
+            ):
+                if modo == "messages":
+                    trozo, meta = datos
+                    if meta.get("langgraph_node") == "modelo" and isinstance(trozo, AIMessageChunk):
+                        crudo = texto_de(trozo.content)
+                        hubo_tokens = hubo_tokens or bool(crudo)
+                        texto = filtro(crudo)
+                        if texto and consulto:
+                            yield {"tipo": "texto", "texto": texto}
+                        else:
+                            retenido += texto
+                    continue
+                for nodo, valor in datos.items():
+                    if nodo == "__interrupt__":
+                        for parada in valor:
+                            propuesta = Propuesta.model_validate(parada.value)
+                            self.auditoria.guardar(propuesta)
+                            yield {"tipo": "propuesta", "propuesta": propuesta.model_dump(mode="json")}
+                    elif nodo == "modelo" and valor:
+                        mensajes = valor["messages"]
+                        mensaje = next(m for m in reversed(mensajes) if isinstance(m, AIMessage))
+                        # el resto del texto (o entero, si el modelo no envió trozos)
+                        resto = filtro.final() if hubo_tokens else sin_pensamiento(texto_de(mensaje.content))
+                        texto = resto if consulto else retenido + resto
+                        correccion = mensajes[-1] if isinstance(mensajes[-1], HumanMessage) else None
+                        if correccion is not None and correccion.content == CORRECCION_SIN_DATOS:
+                            texto = ""  # respuesta sin datos consultados: no se enseña
+                        if texto:
+                            yield {"tipo": "texto", "texto": texto}
+                        hubo_tokens, retenido, filtro = False, "", FiltroPensamiento()
+                        for llamada in getattr(mensaje, "tool_calls", None) or []:
+                            consulto = True
+                            yield {"tipo": "herramienta", "nombre": llamada["name"], "args": llamada["args"]}
+                        if correccion is not None:
+                            detalle = (
+                                "El asistente revisa su respuesta: iba a contestar sin consultar los datos."
+                                if correccion.content == CORRECCION_SIN_DATOS
+                                else "El asistente revisa su respuesta: no había creado la propuesta."
+                            )
+                            yield {"tipo": "aviso", "detalle": detalle}
+        except Exception as error:  # Ollama caído, modelo sin descargar…: se explica en el chat
+            yield {"tipo": "error", "detalle": explicar_error(error, self._ajustes)}
+        if retenido:
+            yield {"tipo": "texto", "texto": retenido}
+        yield {"tipo": "fin", "hilo_id": hilo_id}
+
+
+def explicar_error(error: Exception, ajustes: AjustesAsistente) -> str:
+    texto = str(error) or type(error).__name__
+    bajo = texto.lower()
+    url = ajustes.ollama_url_visible
+    estado_http = getattr(error, "status_code", None)
+    if estado_http in (401, 403) or "unauthorized" in bajo or "forbidden" in bajo:
+        return f"Ollama ({url}) rechaza la autenticación: revisa NEMOTEL_OLLAMA_TOKEN."
+    if "timed out" in bajo or "timeout" in type(error).__name__.lower():
+        return f"Ollama ({url}) no ha respondido a tiempo (NEMOTEL_OLLAMA_TIMEOUT={ajustes.ollama_timeout:g} s)."
+    if "connect" in bajo or "refused" in bajo or type(error).__name__ in ("ConnectError", "ConnectionError"):
+        return f"No se puede conectar con Ollama en {url}. Comprueba que está en marcha («ollama serve») y la URL."
+    if "not found" in bajo and "model" in bajo:
+        return f"Ollama no tiene el modelo «{ajustes.modelo}». Descárgalo con «ollama pull {ajustes.modelo}»."
+    if "does not support tools" in bajo:
+        return f"El modelo «{ajustes.modelo}» no admite herramientas. Usa qwen3.5:9b, lfm2.5:8b o llama3.1:8b (NEMOTEL_OLLAMA_MODELO)."
+    if "does not support thinking" in bajo:
+        return f"El modelo «{ajustes.modelo}» no razona: arranca el backend con NEMOTEL_ASISTENTE_RAZONAR=0."
+    if ajustes.ollama_token:  # por si el error repite la petición con sus cabeceras
+        texto = texto.replace(ajustes.ollama_token, "***")
+    return f"Error del asistente: {texto}"

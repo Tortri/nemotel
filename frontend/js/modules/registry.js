@@ -10,6 +10,7 @@
 
 export const MODULES = [
   { id: "salud", title: "Salud", shortcut: "s", loader: () => import("./salud/index.js") },
+  { id: "mapa", title: "Mapa", shortcut: "m", loader: () => import("./mapa/index.js") },
   { id: "logs", title: "Logs", shortcut: "l", loader: () => import("./logs/index.js") },
   { id: "seguridad-ue", title: "Seguridad UE", shortcut: "u", loader: () => import("./seguridad-ue/index.js") },
   { id: "asistente", title: "Asistente", shortcut: "a", loader: () => import("./asistente/index.js") },

@@ -1257,7 +1257,85 @@ Levanta la pila de monitorización y la API; abre `http://localhost:8000/`. Si e
 - **"Sin datos" distinto de "Correcto"**: un monitor que se vuelve verde cuando deja de recibir datos es peor que uno que se pone en rojo.
 - Se parte del stack oficial de srsRAN/OCUDU (Telegraf, InfluxDB y Grafana) ya funcionando en el laboratorio y se integra en una arquitectura unificada con Prometheus. Grafana se mantiene como herramienta de análisis técnico profundo.
 
-## 13. Registro de avance
+## 13. Módulo Seguridad UE
+
+> [!abstract] Resumen
+> Seguridad UE detecta UEs con comportamiento anómalo, explica por qué se marcaron y propone una acción. Reúne además el control del laboratorio (arranque y parada con la secuencia de Edison, «Levantar todo» y «Detener todo»), la secuencia de arranque con el tiempo de cada paso, el simulador de ataques y el historial de conexiones del UE. Cubre las tareas T12, T15, T16 y T24 del plan, y con el resto de pestañas, T23, T25 y la parte de T36 del token.
+
+### 13.1 Fuentes de datos
+
+- **Tráfico por UE:** el WebSocket de métricas del gNB (`172.19.1.1:8001`), el mismo que usa Grafana: caudal de subida y bajada de cada UE por su C-RNTI.
+- **Intentos de registro:** `ue.log` de srsue, con los patrones del portal de Edison: petición de registro, acceso aleatorio, conexión RRC, sesión PDU y fallos (Registration Reject, Authentication Reject, celda no encontrada, establecimiento incompleto). Las marcas de tiempo de `ue.log` están en UTC: el formateador de texto de srslog (srsRAN 4G) usa `gmtime`.
+- **Identidad del UE del laboratorio:** su C-RNTI en `ue.log`; el IMSI y el DNN salen de `ue_zmq.conf`.
+- **Sesiones guardadas:** al detener el laboratorio se guardan los logs comprimidos en `Logs/old/<fecha_hora>/`; sus registros pasan al historial aunque NEMOTEL no estuviera abierto.
+
+### 13.2 Detección por reglas
+
+Tres reglas suman puntos de riesgo de 0 a 100:
+
+| Regla | Aviso | Alto |
+|---|---|---|
+| Exceso de subida (frente al percentil 95 del historial del propio UE, mínimo 2 Mb/s) | 3 veces la base: 35 puntos | 6 veces: 60 puntos |
+| Tormenta de señalización (registros por minuto) | 5: 25 puntos | 10: 40 puntos |
+| Fallos de registro (por minuto) | 3: 30 puntos | 6: 50 puntos |
+
+Con menos de 25 puntos el UE es normal; de 25 a 49, en observación; de 50 a 74, sospechoso (se recomienda limitar); desde 75, crítico (se recomienda bloquear). Cada marca lleva su explicación, y el operador elige la política: solo avisar, semiautomática o automática.
+
+### 13.3 Control del laboratorio
+
+Con ZeroMQ el UE solo se registra contra un gNB recién arrancado, así que «Iniciar UE» sigue la secuencia de Edison: para el UE y el gNB, arranca el gNB, espera a «gNB started» y a la asociación N2 con el AMF (SCTP 38412), prepara la ruta del equipo a los UEs y el espacio de nombres `ue1`, arranca el UE, espera su IP y crea su ruta por defecto hacia `10.45.1.1` (el túnel), y comprueba el túnel con un ping al core.
+
+- **Levantar todo (T15):** inicia el core si está parado, la red de métricas de Grafana si el gNB la usa, la secuencia anterior, reinicia Telegraf (no se reconecta solo a un gNB nuevo) y pone el NAT para que el UE salga a Internet. Lo que ya estaba en marcha no se toca.
+- **Detener todo:** para el simulador, el UE y el gNB, guarda los logs de la sesión y quita el NAT. El core sigue en marcha, como supone el plan. «Detener todo y el core» además para el core y Grafana y quita la ruta y el espacio de nombres, como `lab.sh stop`.
+- **`lab.sh`:** lo mismo desde la terminal (`start`, `core`, `stop`, `status`, `config`), con las mismas variables que el portal.
+
+### 13.4 Secuencia de arranque con tiempos (T24)
+
+Cada arranque apunta sus pasos con marca de tiempo: parar lo anterior, lanzar el gNB, «gNB started», N2, ruta y espacio de nombres, lanzar el UE, IP del UE, túnel y ping. La pantalla la muestra como una lista con el estado, la duración de cada paso, cuándo terminó desde el inicio y el tiempo total; se ve en vivo y la última se conserva hasta el siguiente intento, también tras reiniciar el backend (se guarda en el historial). Si un paso falla, queda en rojo con su motivo y los siguientes como pendientes. Debajo aparecen los arranques anteriores con su total y la media de los correctos. Con ZMQ en el portátil, un arranque completo dura unos 14–15 s: unos 5 s hasta «gNB started», 1 s hasta N2 y unos 6–7 s hasta que el UE tiene IP (valores de los datos de ejemplo, tomados de pruebas en el laboratorio; pendiente de medir en la VM).
+
+### 13.5 Simulador de ataques y acciones
+
+El simulador lanza iperf3 entre el UE y el equipo (UDP o TCP, subida o bajada, caudal y duración). Una inundación UDP de subida activa la regla de exceso de subida en pocos segundos. Sobre el UE del laboratorio se puede limitar la subida a 1 Mb/s (cola `tbf` en `tun_srsue`), bloquearlo (se para y no se puede reiniciar hasta liberarlo) y liberarlo.
+
+### 13.6 Historial
+
+Una base de datos SQLite guarda cada intento de registro con fecha, resultado, duración, fases y causa del fallo; cada cambio de clasificación; cada acción con su resultado (auditoría); los UEs bloqueados; y cada secuencia de arranque. Los ficheros de las sesiones guardadas se leen en la pestaña Logs, con búsqueda y filtro de errores y avisos.
+
+### 13.7 Instalación en nativo o en máquina virtual
+
+Las rutas, el usuario, los ejecutables y los nombres de contenedores salen de `nemotel.env` (copia de `nemotel.env.example`), que cargan `scripts/arrancar.sh` y `lab.sh`. Lo que no se fija se busca en los sitios habituales: `~/ARM` o la carpeta personal del usuario que lanzó `sudo`, `~/Downloads`, `~/Descargas`, el PATH y las carpetas de compilación de OCUDU y srsRAN 4G. Si algo falta, el mensaje dice dónde se ha buscado y qué variable fijar, en el panel «Configuración del laboratorio» y en `lab.sh config`. La guía con los comandos para los dos casos está en `docs/INSTALAR.md`.
+
+### 13.8 Seguridad de las acciones
+
+- Las acciones con efecto real solo funcionan con datos reales, `NEMOTEL_SEGURIDAD_CONTROL=1` y el backend con `sudo`.
+- Solo se aceptan desde el propio equipo y con la cabecera `X-Nemotel`, que otra web no puede enviar.
+- Con el token de acciones (riesgo R7), tampoco puede pedirlas otro programa u otro usuario del equipo: el portal escribe al arrancar un enlace con el token y la interfaz lo envía en cada acción.
+- Solo se ejecuta la recomendación vigente al pulsar su botón; parar, bloquear y detener piden una segunda pulsación; todo queda en el historial.
+
+### 13.9 Pruebas
+
+134 pruebas automáticas (`test_seguridad_ue*.py`) cubren las reglas, la lectura de logs, el historial, la configuración (instalación nativa y en VM simuladas), las rutas y el control del laboratorio con un equipo simulado, incluidos los tiempos de cada paso de la secuencia con un reloj falso y «Levantar todo» y «Detener todo». La pantalla se ha comprobado en el navegador con datos de ejemplo. No necesitan laboratorio ni `sudo`.
+
+### 13.10 Limitaciones
+
+- Solo se actúa sobre el UE que lanza el laboratorio.
+- La línea base de la regla de exceso de subida absorbe un ataque largo: la detección dura de 30 a 70 s.
+- El modo automático aún no ejecuta acciones por sí solo.
+- Falta validar el control en la VM del laboratorio (T32), con su usuario y sus rutas.
+
+### 13.11 Estado de integración
+
+| Parte | Rama |
+|---|---|
+| Detección, control, simulador e historial | `main` (PR #1) |
+| `lab.sh` y sesiones guardadas | `feat/seguridad-ue-sesiones` |
+| Configuración con `nemotel.env` para nativo y VM | `feat/configuracion-lab` |
+| Secuencia de arranque con tiempos (T24) | `feat/seguridad-ue-secuencia` |
+| «Levantar todo» y «Detener todo» (T15) | `feat/levantar-todo` |
+| Sesiones guardadas en la pestaña Logs (T25) | `feat/logs` |
+| Token de acciones (R7) | `feat/token-acciones`, encima de `feat/asistente` |
+
+## 14. Registro de avance
 
 ### 2026-12-01 · Fase 0 verificada
 

@@ -19,6 +19,7 @@ acciones sobre el UE (limitar, bloquear, liberar), todo con historial.
 | `archivo.py` | Sesiones guardadas por `lab.sh` (solo lectura): sus registros pasan al historial y sus ficheros se leen desde la pantalla |
 | `lab.sh` | Arranca, para y consulta todo el laboratorio, y guarda los logs de cada sesión |
 | `laboratorio.py` | Control del laboratorio, simulador y acciones; solo con sudo y el control activado |
+| `secuencia.py` | Secuencia de arranque (T24): cada paso con su marca de tiempo, su duración y el total |
 | `ajustes.py` | Rutas y opciones (`NEMOTEL_*`): las busca en los sitios habituales y dice qué falta |
 | `datos/` | La base de datos del historial (no se sube al repositorio) |
 
@@ -86,6 +87,18 @@ consolas y una copia de `ue_zmq.conf` y `gnb_zmq.yaml`); se conservan las 50 úl
 NEMOTEL no estuviera abierto, y en «Sesiones guardadas» se pueden leer los ficheros, buscar en ellos
 o ver solo los errores y avisos. Los nombres cortos de antes (`ARM=`, `OCUDU=`, `LOGS=`…) siguen
 valiendo: `OCUDU=~/ocudu/docker ./lab.sh start`.
+
+## Secuencia de arranque (T24)
+
+Al iniciar o reiniciar el gNB o el UE, el control apunta cada paso con su marca de tiempo: parar lo
+anterior → lanzar el gNB → «gNB started» → N2 con el AMF (SCTP 38412) → ruta y espacio de nombres →
+lanzar el UE → IP del UE → túnel (ruta por defecto por 10.45.1.1) → ping del UE al core. El panel
+«Secuencia de arranque» la pinta como una lista con el tiempo de cada paso, cuándo terminó desde el
+inicio y el total; se ve en vivo mientras se ejecuta y la última se conserva hasta el siguiente
+intento, también tras reiniciar el backend (tabla `secuencias` del historial). Si falla, el paso que
+falló queda en rojo con su motivo y los siguientes como «pendiente». Debajo, los arranques
+anteriores con su total y la media de los correctos (`GET /secuencias`). Cada paso también va al log
+del portal (`nemotel.seguridad_ue`).
 
 ## Seguridad de las acciones
 

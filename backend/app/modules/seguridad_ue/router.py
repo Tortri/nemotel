@@ -46,6 +46,7 @@ from .schemas import (
     Protocolo,
     Regla,
     Respuesta,
+    Secuencias,
     SesionesGuardadas,
     SesionGuardada,
 )
@@ -107,6 +108,8 @@ class Contexto:
         else:
             for imsi, intento in mock.intentos_ejemplo():
                 self.historial.guardar_intentos([intento], imsi)
+            for secuencia in mock.secuencias_ejemplo():
+                self.historial.guardar_secuencia(secuencia)
         self._cerrojo_fuente = threading.Lock()
         self._cerrojo_estados = threading.Lock()
         self._ultimo_estado: dict[str, EstadoSeguridad] = {}
@@ -325,6 +328,16 @@ def configuracion() -> ConfiguracionLab:
 def estado_control() -> EstadoControl:
     """Si el control está activado y, con datos reales, qué está en marcha (core, gNB, N2, UE)."""
     return contexto().lab.estado()
+
+
+@router.get("/secuencias", response_model=Secuencias)
+def secuencias(limite: int = 10) -> Secuencias:
+    """Las últimas secuencias de arranque con el tiempo de cada paso y el total (T24), de la más
+    reciente a la más antigua. La primera es la que enseña el panel hasta el siguiente intento."""
+    datos = contexto().historial
+    if not datos.disponible:
+        return Secuencias(disponible=False)
+    return Secuencias(disponible=True, secuencias=datos.secuencias(max(1, min(limite, 100))))
 
 
 @router.post("/control/{accion}", response_model=Respuesta)

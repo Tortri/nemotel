@@ -26,11 +26,14 @@ import shlex
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .ajustes import AjustesSeguridad
 from .historial import Historial
-from .schemas import AccionLab, Direccion, EstadoControl, Protocolo
+from .schemas import AccionLab, Direccion, EstadoControl, Protocolo, Secuencia as SecuenciaApi
+from .secuencia import PLAN_GNB, PLAN_UE, Secuencia
 
 
 class NoPermitido(Exception):
@@ -85,6 +88,7 @@ class Laboratorio:
         dormir=time.sleep,
         es_root=lambda: os.geteuid() == 0,
         en_segundo_plano: bool = True,
+        reloj=lambda: datetime.now(timezone.utc),
     ):
         self._a = ajustes
         self._historial = historial
@@ -103,6 +107,10 @@ class Laboratorio:
         self._gnb_usado = False  # con ZMQ, un gNB al que ya se conectó un UE debe reiniciarse
         self._simulador_activo = False
         self._simulador_mensaje: str | None = None
+        self._reloj = reloj
+        # T24: la secuencia en curso (si la hay) y la última, que se enseña hasta el siguiente intento
+        self._sec_activa: Secuencia | None = None
+        self._sec_ultima: dict | None = None
 
     # --- permisos y estado ------------------------------------------------------------------
 
@@ -146,8 +154,8 @@ class Laboratorio:
     def estado(self) -> EstadoControl:
         motivo = self.motivo_desactivado()
         if not self._reales:
-            # Con datos de ejemplo no se consulta nada del equipo
-            return EstadoControl(habilitado=False, motivo=motivo)
+            # Con datos de ejemplo no se consulta nada del equipo (la secuencia es la de ejemplo)
+            return EstadoControl(habilitado=False, motivo=motivo, secuencia=self.secuencia())
         gnb, ue = self._vivo(self._gnb), self._vivo(self._ue)
         return EstadoControl(
             habilitado=motivo is None,
@@ -162,7 +170,62 @@ class Laboratorio:
             ue_ip=self._ue_ip() if ue and self._es_root() else None,
             simulador_activo=self._simulador_activo,
             simulador_mensaje=self._simulador_mensaje,
+            secuencia=self.secuencia(),
         )
+
+    # --- secuencia de arranque (T24) ------------------------------------------------------------
+
+    def secuencia(self) -> SecuenciaApi | None:
+        """La secuencia en curso o, si no hay, la última (también la de antes de reiniciar el backend)."""
+        if self._sec_activa is not None:
+            return SecuenciaApi(**self._sec_activa.como_dict())
+        if self._sec_ultima is None:
+            self._sec_ultima = self._historial.ultima_secuencia()
+        return SecuenciaApi(**self._sec_ultima) if self._sec_ultima else None
+
+    def _con_secuencia(self, accion: str, plan: list[str], trabajo) -> str:
+        """Ejecuta `trabajo` apuntando sus pasos en una secuencia nueva, que sustituye a la anterior."""
+        self._sec_activa = Secuencia(accion, plan, self._reloj)
+        try:
+            resultado = trabajo()
+        except Exception as error:
+            self._cerrar_secuencia(False, f"error: {error}")
+            raise
+        self._cerrar_secuencia(True, resultado)
+        return resultado
+
+    def _cerrar_secuencia(self, ok: bool, mensaje: str) -> None:
+        sec = self._sec_activa
+        sec.cerrar(ok, mensaje)
+        self._sec_ultima = sec.como_dict()
+        self._sec_activa = None
+        self._historial.guardar_secuencia(self._sec_ultima)
+
+    @contextmanager
+    def _fase(self, id_: str, texto: str | None = None):
+        """Un paso de la secuencia: se marca al empezar y al terminar (o al fallar). Sin secuencia
+        en curso (p. ej. al liberar un UE) solo actualiza el mensaje de progreso."""
+        if texto:
+            self._paso(texto)
+        sec = self._sec_activa
+        if sec is not None:
+            sec.empezar(id_)
+        try:
+            yield
+        except Exception as error:
+            if sec is not None:
+                sec.terminar(id_, "error", str(error))
+            raise
+        if sec is not None:
+            sec.terminar(id_)
+
+    def _omitir(self, id_: str, detalle: str) -> None:
+        if self._sec_activa is not None:
+            self._sec_activa.omitir(id_, detalle)
+
+    def _marcar(self, id_: str, estado: str, detalle: str | None = None) -> None:
+        if self._sec_activa is not None:
+            self._sec_activa.terminar(id_, estado, detalle)
 
     # --- ejecución de una acción, una cada vez ------------------------------------------------
 
@@ -256,21 +319,32 @@ class Laboratorio:
             raise RuntimeError(
                 f"falta la red de métricas {metricas}: levanta Grafana como en la guía del laboratorio y vuelve a intentarlo"
             )
-        self._paso("iniciando el gNB…")
         consola = self._consola("gnb")
         inicio = consola.stat().st_size if consola.exists() else 0
-        self._procesos["gnb"] = self._lanzar(
-            f"{shlex.quote(self._a.gnb_bin)} -c {shlex.quote(str(self._a.gnb_config))}", consola
-        )
-        self._gnb_usado = False
-        for _ in range(90):  # espera a "gNB started" y a la asociación N2 con el AMF
-            if self._arrancado(consola, inicio) and self._n2_ok():
-                self._dormir(2)
-                return
-            if not self._vivo(self._gnb):
-                raise RuntimeError(f"el gNB se cerró al arrancar (revisa {consola})")
-            self._dormir(1)
-        raise RuntimeError("el gNB no conectó con el AMF en 90 s")
+        with self._fase("gnb", "iniciando el gNB…"):
+            self._procesos["gnb"] = self._lanzar(
+                f"{shlex.quote(self._a.gnb_bin)} -c {shlex.quote(str(self._a.gnb_config))}", consola
+            )
+            self._gnb_usado = False
+        # Espera a "gNB started" y después a la asociación N2 con el AMF: 90 s entre las dos
+        restantes = 90
+        with self._fase("gnb_started", "esperando «gNB started»…"):
+            while not self._arrancado(consola, inicio):
+                if not self._vivo(self._gnb):
+                    raise RuntimeError(f"el gNB se cerró al arrancar (revisa {consola})")
+                restantes -= 1
+                if restantes <= 0:
+                    raise RuntimeError("el gNB no escribió «gNB started» en 90 s")
+                self._dormir(1)
+        with self._fase("n2", "esperando la conexión N2 con el AMF…"):
+            while not self._n2_ok():
+                if not self._vivo(self._gnb):
+                    raise RuntimeError(f"el gNB se cerró al conectar con el AMF (revisa {consola})")
+                restantes -= 1
+                if restantes <= 0:
+                    raise RuntimeError("el gNB no conectó con el AMF en 90 s")
+                self._dormir(1)
+        self._dormir(2)
 
     @staticmethod
     def _arrancado(consola: Path, desde: int) -> bool:
@@ -312,31 +386,58 @@ class Laboratorio:
             raise RuntimeError(f"el UE {imsi} está bloqueado: libéralo antes de iniciarlo")
         self._exigir_fichero(self._a.ue_config, "la configuración del UE", "NEMOTEL_UE_CONFIG")
         self._exigir_ejecutable(self._a.ue_bin, "NEMOTEL_SRSUE_BIN")
-        if self._vivo(self._ue):
-            self._paso("parando el UE…")
-            self._parar(self._ue)
         # Con ZMQ el UE solo se registra contra un gNB recién arrancado: si no lo es, se reinicia
-        if not self._vivo(self._gnb) or not self._gnb_propio() or self._gnb_usado or not self._n2_ok():
-            self._parar_gnb()
+        ue_vivo, gnb_vivo = self._vivo(self._ue), self._vivo(self._gnb)
+        reiniciar_gnb = not gnb_vivo or not self._gnb_propio() or self._gnb_usado or not self._n2_ok()
+        if ue_vivo or (reiniciar_gnb and gnb_vivo):
+            with self._fase("parar", "parando el UE…"):
+                if ue_vivo:
+                    self._parar(self._ue)
+                if reiniciar_gnb:
+                    self._parar_gnb()
+        else:
+            self._omitir("parar", "no había nada en marcha")
+        if reiniciar_gnb:
             self._iniciar_gnb()
-        self._netns()
-        self._ruta_ues()
-        self._paso("iniciando el UE…")
-        self._procesos["ue"] = self._lanzar(
-            f"{shlex.quote(self._a.ue_bin)} {shlex.quote(str(self._a.ue_config))}", self._consola("ue")
-        )
-        self._gnb_usado = True
-        for _ in range(90):  # espera la IP del UE y crea su ruta por defecto
-            ip = self._ue_ip()
-            if ip:
-                self._comprobar(
-                    f"ip netns exec {self._a.netns} ip route replace default via {self._a.ue_gateway} dev tun_srsue"
-                )
-                return f"UE registrado con IP {ip} y ruta por defecto creada"
-            if not self._vivo(self._ue):
-                raise RuntimeError(f"el UE se cerró (revisa {self._a.ue_log})")
-            self._dormir(1)
-        raise RuntimeError("el UE no obtuvo IP en 90 s")
+        else:
+            for id_ in PLAN_GNB:
+                self._omitir(id_, "el gNB ya estaba recién arrancado")
+        with self._fase("red", "preparando la ruta y el espacio de nombres…"):
+            self._netns()
+            self._ruta_ues()
+        with self._fase("ue", "iniciando el UE…"):
+            self._procesos["ue"] = self._lanzar(
+                f"{shlex.quote(self._a.ue_bin)} {shlex.quote(str(self._a.ue_config))}", self._consola("ue")
+            )
+            self._gnb_usado = True
+        with self._fase("ip", "esperando la IP del UE…"):
+            for _ in range(90):
+                ip = self._ue_ip()
+                if ip:
+                    break
+                if not self._vivo(self._ue):
+                    raise RuntimeError(f"el UE se cerró (revisa {self._a.ue_log})")
+                self._dormir(1)
+            else:
+                raise RuntimeError("el UE no obtuvo IP en 90 s")
+        with self._fase("tunel", "creando la ruta por defecto del UE…"):
+            self._comprobar(
+                f"ip netns exec {self._a.netns} ip route replace default via {self._a.ue_gateway} dev tun_srsue"
+            )
+        self._comprobar_ping()
+        return f"UE registrado con IP {ip} y ruta por defecto creada"
+
+    def _comprobar_ping(self) -> None:
+        """Un ping del UE al core por el túnel. Si falla es un aviso: el UE ya está registrado."""
+        if self._sec_activa is None:
+            return
+        self._sec_activa.empezar("ping")
+        self._paso("comprobando el túnel con un ping al core…")
+        rc, _salida = self._sh(f"ip netns exec {self._a.netns} ping -c 1 -W 2 {self._a.core_ip}", 10)
+        if rc == 0:
+            self._marcar("ping", "ok", f"responde {self._a.core_ip}")
+        else:
+            self._marcar("ping", "aviso", f"{self._a.core_ip} no responde al ping")
 
     # --- acciones de control -----------------------------------------------------------------
 
@@ -357,18 +458,27 @@ class Laboratorio:
             if accion is AccionLab.iniciar_gnb:
                 if self._vivo(self._gnb):
                     return "el gNB ya estaba en marcha"
-                self._iniciar_gnb()
-                return "gNB iniciado y conectado al AMF"
+
+                def solo_gnb() -> str:
+                    self._iniciar_gnb()
+                    return "gNB iniciado y conectado al AMF"
+
+                return self._con_secuencia(accion.value, PLAN_GNB, solo_gnb)
             if accion is AccionLab.parar_gnb:
                 self._parar_gnb()
                 return "gNB detenido (y el UE, si estaba en marcha)"
             if accion is AccionLab.reiniciar_gnb:
                 con_ue = self._vivo(self._ue)
-                self._parar_gnb()
-                self._iniciar_gnb()
-                return self._iniciar_ue() if con_ue else "gNB reiniciado"
+
+                def reiniciar() -> str:
+                    with self._fase("parar", "parando el gNB…"):
+                        self._parar_gnb()
+                    self._iniciar_gnb()
+                    return self._iniciar_ue() if con_ue else "gNB reiniciado"
+
+                return self._con_secuencia(accion.value, PLAN_UE if con_ue else ["parar", *PLAN_GNB], reiniciar)
             if accion in (AccionLab.iniciar_ue, AccionLab.reiniciar_ue):
-                return self._iniciar_ue()
+                return self._con_secuencia(accion.value, PLAN_UE, self._iniciar_ue)
             if accion is AccionLab.parar_ue:
                 self._parar(self._ue)
                 return "UE detenido"

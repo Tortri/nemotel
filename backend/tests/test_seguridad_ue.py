@@ -482,6 +482,17 @@ def test_las_sesiones_guardadas_se_listan_y_se_leen(client, monkeypatch, tmp_pat
     assert client.get("/api/seguridad_ue/sesiones/2026-12-03_203612/otro.log").status_code == 404
 
 
+def test_con_datos_de_ejemplo_hay_una_secuencia_de_arranque_y_sus_anteriores(client):
+    control = client.get("/api/seguridad_ue/control").json()
+    sec = control["secuencia"]
+    assert sec["estado"] == "ok" and [p["id"] for p in sec["pasos"]][:4] == ["parar", "gnb", "gnb_started", "n2"]
+    assert all(p["duracion_s"] is not None for p in sec["pasos"])
+    lista = client.get("/api/seguridad_ue/secuencias", params={"limite": 10}).json()
+    assert lista["disponible"] is True
+    assert lista["secuencias"][0] == sec  # la primera es la que enseña el panel
+    assert [s["estado"] for s in lista["secuencias"]] == ["ok", "error", "ok", "ok"]
+
+
 def test_la_configuracion_dice_que_falta_y_que_variable_fijar(client, monkeypatch, tmp_path):
     monkeypatch.setenv("NEMOTEL_GNB_CONFIG", str(tmp_path / "no-existe.yaml"))
     monkeypatch.setenv("NEMOTEL_ENV_FILE", "/opt/lab/nemotel.env")

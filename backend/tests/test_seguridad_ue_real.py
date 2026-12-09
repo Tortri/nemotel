@@ -579,3 +579,199 @@ def test_los_registros_de_las_sesiones_guardadas_pasan_al_historial_sin_duplicar
         historial.guardar_intentos(registros_ue.intentos(REGISTRO_OK, AHORA), IMSI)
         historial.guardar_intentos(archivo.resumen("2026-12-03_203612").intentos, archivo.imsi("2026-12-03_203612"))
     assert [r["ok"] for r in historial.registros()] == [False, True]
+
+
+# --- Secuencia de arranque con tiempos (T24) ----------------------------------------------------
+
+
+class RelojLab:
+    """Reloj falso: solo avanza cuando el laboratorio «duerme» (espera un segundo entre comprobaciones)."""
+
+    def __init__(self):
+        self.t = AHORA
+
+    def __call__(self):
+        return self.t
+
+    def dormir(self, segundos):
+        self.t += timedelta(seconds=segundos)
+
+
+class EquipoLento(Equipo):
+    """Como Equipo, pero el gNB tarda 4 s en escribir «gNB started», N2 llega 1 s después y el UE
+    tarda 6 s en tener IP. Así cada paso de la secuencia tiene su duración."""
+
+    def __init__(self, reloj):
+        super().__init__()
+        self.reloj = reloj
+        self.lanzado: dict[str, datetime] = {}
+        self.consola: Path | None = None
+        self.ping_ok = True
+
+    def sh(self, orden, timeout=120):
+        if orden == "ss -Sn":
+            listo = "gnb" in self.vivos and self.reloj.t >= self.lanzado["gnb"] + timedelta(seconds=5)
+            self.ordenes.append(orden)
+            return 0, "ESTAB 0 0 10.53.1.1:38412 10.53.1.2:38412" if listo else "State Recv-Q"
+        if "ip -4 -o addr show tun_srsue" in orden and "srsue" in self.lanzado:
+            if self.reloj.t < self.lanzado["srsue"] + timedelta(seconds=6):
+                self.ordenes.append(orden)
+                return 1, "no existe"
+        if " ping -c 1 " in orden:
+            self.ordenes.append(orden)
+            return (0, "1 received") if self.ping_ok else (1, "100% packet loss")
+        return super().sh(orden, timeout)
+
+    def lanzar(self, orden, consola):
+        nombre = orden.split()[0]
+        self.lanzado[nombre] = self.reloj.t
+        self.ordenes.append(f"lanzar {orden}")
+        if nombre == "gnb":
+            self.consola = consola
+            self.escrito = False
+            consola.parent.mkdir(parents=True, exist_ok=True)
+            consola.touch()
+        self.vivos.add(nombre)
+        if nombre == "srsue":
+            self.ip_ue = "10.45.1.2"
+        return Proceso()
+
+
+def laboratorio_lento(ajustes, historial=None):
+    reloj = RelojLab()
+    equipo = EquipoLento(reloj)
+    original = reloj.dormir
+
+    def dormir(segundos):
+        original(segundos)
+        # el gNB escribe «gNB started» a los 4 s de lanzarse
+        if equipo.consola and not equipo.escrito and reloj.t >= equipo.lanzado["gnb"] + timedelta(seconds=4):
+            with open(equipo.consola, "a", encoding="utf-8") as f:
+                f.write("==== gNB started ===\n")
+            equipo.escrito = True
+
+    lab = Laboratorio(
+        ajustes, historial or Historial(None), datos_reales=True, sh=equipo.sh, lanzar_proceso=equipo.lanzar,
+        dormir=dormir, es_root=lambda: True, en_segundo_plano=False, reloj=reloj,
+    )
+    return lab, equipo, reloj
+
+
+def pasos(secuencia):
+    return {p.id: p for p in secuencia.pasos}
+
+
+def test_iniciar_el_ue_apunta_cada_paso_con_su_tiempo_y_el_total(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    lab.controlar(AccionLab.iniciar_ue)
+    sec = lab.estado().secuencia
+    assert sec.estado == "ok" and sec.accion == "iniciar_ue"
+    assert [p.id for p in sec.pasos] == ["parar", "gnb", "gnb_started", "n2", "red", "ue", "ip", "tunel", "ping"]
+    p = pasos(sec)
+    assert p["parar"].estado == "omitido"  # no había nada en marcha
+    assert all(p[i].estado == "ok" for i in ("gnb", "gnb_started", "n2", "red", "ue", "ip", "tunel", "ping"))
+    assert p["gnb_started"].duracion_s == 4 and p["n2"].duracion_s == 1 and p["ip"].duracion_s == 6
+    # el total incluye los 2 s de margen tras N2; cada paso dice cuándo terminó desde el inicio
+    assert sec.total_s == 13 and p["ping"].desde_inicio_s == 13
+    assert p["n2"].desde_inicio_s == 5 and p["ip"].desde_inicio_s == 13
+    assert sec.inicio == AHORA and sec.fin == AHORA + timedelta(seconds=13)
+
+
+def test_la_secuencia_se_ve_en_curso_mientras_se_ejecuta(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    vistas = []
+    original = equipo.sh
+
+    def sh(orden, timeout=120):
+        if "ip -4 -o addr show tun_srsue" in orden and lab._sec_activa is not None:
+            vistas.append(lab.secuencia())
+        return original(orden, timeout)
+
+    equipo.sh = sh
+    lab._sh = sh
+    lab.controlar(AccionLab.iniciar_ue)
+    en_curso = vistas[0]
+    assert en_curso.estado == "en_curso"
+    estados = {p.id: p.estado for p in en_curso.pasos}
+    assert estados["n2"] == "ok" and estados["ip"] == "en_curso" and estados["tunel"] == "pendiente"
+
+
+def test_si_el_ue_no_obtiene_ip_el_paso_queda_en_error_y_lo_demas_sin_ejecutar(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    equipo.lanzado["srsue"] = AHORA + timedelta(days=1)  # la IP no llega nunca
+
+    def lanzar(orden, consola, original=equipo.lanzar):
+        r = original(orden, consola)
+        if orden.startswith("srsue"):
+            equipo.lanzado["srsue"] = AHORA + timedelta(days=1)
+        return r
+
+    lab._lanzar = lanzar
+    assert "el UE no obtuvo IP en 90 s" in lab.controlar(AccionLab.iniciar_ue)
+    sec = lab.estado().secuencia
+    p = pasos(sec)
+    assert sec.estado == "error" and "no obtuvo IP" in sec.mensaje
+    assert p["ip"].estado == "error" and p["ip"].duracion_s == 90
+    assert (p["tunel"].estado, p["ping"].estado) == ("pendiente", "pendiente")
+
+
+def test_sin_core_la_secuencia_falla_sin_lanzar_nada(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    equipo.core = False
+    lab.controlar(AccionLab.iniciar_gnb)
+    sec = lab.estado().secuencia
+    assert sec.estado == "error" and "core" in sec.mensaje
+    assert [p.estado for p in sec.pasos] == ["pendiente", "pendiente", "pendiente"]
+
+
+def test_un_ping_que_falla_es_un_aviso_y_el_arranque_sale_bien(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    equipo.ping_ok = False
+    lab.controlar(AccionLab.iniciar_ue)
+    sec = lab.estado().secuencia
+    assert sec.estado == "ok" and pasos(sec)["ping"].estado == "aviso"
+
+
+def test_la_ultima_secuencia_se_conserva_hasta_el_siguiente_intento_y_tras_reiniciar(ajustes, tmp_path):
+    historial = Historial(tmp_path / "h.db")
+    lab, equipo, reloj = laboratorio_lento(ajustes, historial)
+    lab.controlar(AccionLab.iniciar_ue)
+    primera = lab.estado().secuencia
+    reloj.dormir(60)
+    assert lab.estado().secuencia == primera  # sigue ahí mientras no haya otro intento
+    # El backend se reinicia: la última secuencia sale del historial
+    otro, _e, _r = laboratorio_lento(ajustes, Historial(tmp_path / "h.db"))
+    assert otro.estado().secuencia == primera
+    # Un intento nuevo la sustituye
+    lab.controlar(AccionLab.reiniciar_ue)
+    segunda = lab.estado().secuencia
+    assert segunda.accion == "reiniciar_ue" and segunda.inicio > primera.inicio
+    assert pasos(segunda)["parar"].estado == "ok"  # esta vez sí había UE y gNB que parar
+    assert [s["accion"] for s in historial.secuencias()] == ["reiniciar_ue", "iniciar_ue"]
+
+
+def test_reiniciar_el_gnb_con_ue_no_pierde_el_paso_de_parar(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    lab.controlar(AccionLab.iniciar_ue)
+    lab.controlar(AccionLab.reiniciar_gnb)
+    sec = lab.estado().secuencia
+    p = pasos(sec)
+    assert sec.accion == "reiniciar_gnb" and sec.estado == "ok"
+    assert p["parar"].estado == "ok" and p["gnb_started"].estado == "ok" and p["ip"].estado == "ok"
+
+
+def test_parar_no_crea_secuencia(ajustes):
+    lab, equipo, reloj = laboratorio_lento(ajustes)
+    lab.controlar(AccionLab.parar_ue)
+    assert lab.estado().secuencia is None
+
+
+def test_las_secuencias_de_ejemplo_cumplen_el_contrato():
+    from app.modules.seguridad_ue.collectors import mock
+    from app.modules.seguridad_ue.schemas import Secuencia
+
+    ejemplos = [Secuencia(**s) for s in mock.secuencias_ejemplo(AHORA)]
+    assert [s.estado for s in ejemplos] == ["ok", "ok", "error", "ok"]
+    for s in ejemplos:
+        if s.estado == "ok":
+            assert s.total_s == pytest.approx(sum(p.duracion_s or 0 for p in s.pasos), abs=0.05)

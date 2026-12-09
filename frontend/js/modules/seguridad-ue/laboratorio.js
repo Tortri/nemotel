@@ -821,3 +821,180 @@ export function panelConfiguracion({ api, toast }) {
 
   return { panel, cargar };
 }
+
+// --- Secuencia de arranque con tiempos (T24) ------------------------------------------------------
+
+const ACCION_LAB = {
+  iniciar_ue: "Iniciar UE",
+  reiniciar_ue: "Reiniciar UE",
+  iniciar_gnb: "Iniciar gNB",
+  reiniciar_gnb: "Reiniciar gNB",
+  levantar_todo: "Levantar todo",
+};
+
+// Estado de un paso → insignia (siempre con icono y texto, nunca solo color)
+const PASO = {
+  ok: ["ok", "Hecho"],
+  aviso: ["warning", "Aviso"],
+  error: ["critical", "Error"],
+  en_curso: ["na", "En curso"],
+  pendiente: ["nodata", "Pendiente"],
+  omitido: ["na", "No hacía falta"],
+};
+
+const RESULTADO_SEC = {
+  ok: ["ok", "Correcta"],
+  error: ["critical", "Fallida"],
+  en_curso: ["na", "En curso"],
+};
+
+const seg1 = (s) => withUnit(s < 1 ? fmt(s) : fmt1(s), "s"); // 0,04 s; 4,9 s
+
+function insignia(tabla, estado) {
+  const [st, label] = tabla[estado] ?? ["nodata", estado];
+  return badge(st, { label, compact: true });
+}
+
+/** Panel de la secuencia de arranque: lista de pasos con su tiempo y el total, en vivo mientras
+ *  se ejecuta y conservada hasta el siguiente intento. Devuelve { panel, update(control) }. */
+export function panelSecuencia({ api }) {
+  const resumen = h("div", { class: "su-seq__resumen", role: "status" });
+  const lista = h("ol", { class: "su-seq__lista" });
+  const anteriores = h("div", { class: "su-seq__anteriores" });
+  let firma = "";
+  let ultimaCargada = "";
+
+  function pintarPaso(paso, total, numero) {
+    const ancho = total > 0 && paso.duracion_s ? Math.max(1, Math.round((paso.duracion_s / total) * 100)) : 0;
+    return h(
+      "li",
+      { class: `su-seq__paso su-seq__paso--${paso.estado}` },
+      h("span", { class: "su-seq__num mono", "aria-hidden": "true" }, String(numero)),
+      h(
+        "div",
+        { class: "su-seq__cuerpo" },
+        h(
+          "div",
+          { class: "su-seq__linea" },
+          h("span", { class: "su-seq__nombre" }, paso.nombre),
+          insignia(PASO, paso.estado),
+          h(
+            "span",
+            { class: "su-seq__tiempos mono num" },
+            paso.duracion_s != null ? seg1(paso.duracion_s) : "—",
+            paso.desde_inicio_s != null && h("span", { class: "muted" }, ` · +${fmt1(paso.desde_inicio_s)} s`),
+          ),
+        ),
+        ancho > 0 && h("div", { class: "su-seq__barra", "aria-hidden": "true" }, h("span", { style: `width: ${ancho}%` })),
+        paso.detalle && h("div", { class: "cell-sub" }, paso.detalle),
+      ),
+    );
+  }
+
+  function pintarAnteriores(datos) {
+    clear(anteriores);
+    const previas = datos.disponible ? datos.secuencias.slice(1) : [];
+    if (previas.length === 0) return;
+    const correctas = previas.filter((s) => s.estado === "ok");
+    const media = correctas.length ? correctas.reduce((a, s) => a + s.total_s, 0) / correctas.length : null;
+    anteriores.append(
+      h(
+        "h3",
+        { class: "su-hist__titulo" },
+        "Arranques anteriores",
+        media != null && h("span", { class: "muted mono" }, ` · media de los correctos ${seg1(media)}`),
+      ),
+      h(
+        "div",
+        { class: "table-wrap" },
+        h(
+          "table",
+          { class: "data", "aria-label": "Arranques anteriores" },
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              h("th", { scope: "col" }, "Inicio"),
+              h("th", { scope: "col" }, "Acción"),
+              h("th", { scope: "col" }, "Resultado"),
+              h("th", { scope: "col", class: "num-col" }, "Total"),
+            ),
+          ),
+          h(
+            "tbody",
+            {},
+            previas.map((s) =>
+              h(
+                "tr",
+                {},
+                h("td", { class: "mono" }, hora(s.inicio)),
+                h("td", {}, ACCION_LAB[s.accion] ?? s.accion),
+                h("td", {}, insignia(RESULTADO_SEC, s.estado), s.estado === "error" && s.mensaje && h("div", { class: "cell-sub" }, s.mensaje)),
+                h("td", { class: "num-col mono num" }, seg1(s.total_s)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  async function cargarAnteriores() {
+    try {
+      pintarAnteriores(await getJSON(`${api}/secuencias?limite=6`));
+    } catch {
+      clear(anteriores); // es un extra: si falla, se queda la secuencia actual
+    }
+  }
+
+  function update(control) {
+    const sec = control.secuencia;
+    const nueva = JSON.stringify(sec);
+    if (nueva === firma) return;
+    firma = nueva;
+    clear(resumen);
+    clear(lista);
+    if (!sec) {
+      resumen.append(
+        stateMessage({
+          icon: "clock",
+          title: "Aún no hay ninguna secuencia",
+          detail: "Al iniciar o reiniciar el gNB o el UE desde «Laboratorio», aquí aparece cada paso con su tiempo y el total.",
+          compact: true,
+        }),
+      );
+      return;
+    }
+    resumen.append(
+      insignia(RESULTADO_SEC, sec.estado),
+      h("span", { class: "su-seq__total mono num" }, `Total ${seg1(sec.total_s)}`),
+      h("span", { class: "mono muted" }, `${ACCION_LAB[sec.accion] ?? sec.accion} · ${hora(sec.inicio)}`),
+      sec.estado === "error" && sec.mensaje && h("span", { class: "su-seq__error" }, sec.mensaje),
+    );
+    sec.pasos.forEach((paso, i) => lista.append(pintarPaso(paso, sec.total_s, i + 1)));
+    // La lista de anteriores solo cambia cuando termina una secuencia
+    const clave = `${sec.inicio}|${sec.estado}`;
+    if (sec.estado !== "en_curso" && clave !== ultimaCargada) {
+      ultimaCargada = clave;
+      cargarAnteriores();
+    }
+  }
+
+  const panel = h(
+    "section",
+    { class: "panel", "aria-labelledby": "su-seq-titulo" },
+    panelHead({
+      id: "su-seq-titulo",
+      title: "Secuencia de arranque",
+      subtitle: "gNB → gNB started → N2 → UE → IP → túnel · cada paso con su tiempo · se conserva hasta el siguiente intento",
+      iconName: "clock",
+    }),
+    resumen,
+    lista,
+    anteriores,
+  );
+
+  return { panel, update };
+}

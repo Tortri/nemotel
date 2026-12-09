@@ -176,6 +176,38 @@ class Protocolo(str, Enum):
     tcp = "tcp"   # se adapta a la celda
 
 
+class PasoSecuencia(BaseModel):
+    """Un paso de la secuencia de arranque (T24)."""
+
+    id: str
+    nombre: str
+    estado: str                      # pendiente | en_curso | ok | aviso | error | omitido
+    inicio: datetime | None = None
+    fin: datetime | None = None
+    duracion_s: float | None = None  # lo que tardó (o lleva, si está en curso)
+    desde_inicio_s: float | None = None  # cuándo terminó, contado desde el inicio de la secuencia
+    detalle: str | None = None
+
+
+class Secuencia(BaseModel):
+    """La secuencia de arranque del laboratorio: gNB → «gNB started» → N2 → UE → IP → túnel."""
+
+    accion: str                      # iniciar_ue, reiniciar_gnb…
+    inicio: datetime
+    fin: datetime | None = None
+    estado: str                      # en_curso | ok | error
+    total_s: float                   # tiempo total (o el que lleva)
+    mensaje: str | None = None
+    pasos: list[PasoSecuencia]
+
+
+class Secuencias(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/secuencias: los últimos arranques con su tiempo."""
+
+    disponible: bool
+    secuencias: list[Secuencia] = Field(default_factory=list)
+
+
 class EstadoControl(BaseModel):
     """Respuesta de GET /api/seguridad_ue/control. Lo que no se puede comprobar llega como None."""
 
@@ -191,6 +223,7 @@ class EstadoControl(BaseModel):
     ue_ip: str | None = None
     simulador_activo: bool = False
     simulador_mensaje: str | None = None
+    secuencia: Secuencia | None = None  # la secuencia de arranque en curso o la última (T24)
 
 
 class Respuesta(BaseModel):

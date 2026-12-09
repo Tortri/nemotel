@@ -29,6 +29,7 @@ import {
   panelConfiguracion,
   panelControl,
   panelHistorial,
+  panelSecuencia,
   panelSesiones,
   panelSimulador,
   postAccion,
@@ -110,6 +111,7 @@ export default {
     const hist = panelHistorial();
     const ses = panelSesiones({ api: API, toast });
     const conf = panelConfiguracion({ api: API, toast });
+    const seq = panelSecuencia({ api: API });
 
     const root = h(
       "div",
@@ -119,6 +121,7 @@ export default {
       h("div", { class: "su__detail" }, chartPanel, whyPanel),
       conf.panel,
       h("div", { class: "su__lab" }, lab.panel, sim.panel),
+      seq.panel,
       hist.panel,
       ses.panel,
       rulesPanel,
@@ -537,6 +540,7 @@ export default {
       if (!p.ues.some((u) => u.id === local.selected)) local.selected = p.ues[0]?.id ?? null;
       renderMode(data.modo, p, data.control);
       lab.update(data.control);
+      seq.update(data.control);
       sim.update(data.control);
       hist.update(data.historial, p.source);
       renderTable(p);

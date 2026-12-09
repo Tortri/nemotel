@@ -33,7 +33,7 @@ from pathlib import Path
 from .ajustes import AjustesSeguridad
 from .historial import Historial
 from .schemas import AccionLab, Direccion, EstadoControl, Protocolo, Secuencia as SecuenciaApi
-from .secuencia import PLAN_GNB, PLAN_UE, Secuencia
+from .secuencia import PLAN_GNB, PLAN_TODO, PLAN_UE, Secuencia
 
 
 class NoPermitido(Exception):
@@ -111,6 +111,7 @@ class Laboratorio:
         # T24: la secuencia en curso (si la hay) y la última, que se enseña hasta el siguiente intento
         self._sec_activa: Secuencia | None = None
         self._sec_ultima: dict | None = None
+        self._nat_if: str | None = None  # interfaz en la que «Levantar todo» puso el NAT (para quitarlo)
 
     # --- permisos y estado ------------------------------------------------------------------
 
@@ -482,9 +483,132 @@ class Laboratorio:
             if accion is AccionLab.parar_ue:
                 self._parar(self._ue)
                 return "UE detenido"
+            if accion is AccionLab.levantar_todo:
+                return self._con_secuencia(accion.value, PLAN_TODO, self._levantar_todo)
+            if accion in (AccionLab.detener_todo, AccionLab.detener_todo_y_core):
+                return self._detener_todo(con_core=accion is AccionLab.detener_todo_y_core)
             raise RuntimeError(f"acción desconocida: {accion}")
 
         return self._ejecutar(accion.value, None, trabajo)
+
+    # --- T15: levantar y detener todo (lo que hacen lab.sh start y lab.sh stop) -----------------
+
+    def _esperar(self, comprobar, segundos: int) -> bool:
+        for _ in range(segundos):
+            if comprobar():
+                return True
+            self._dormir(1)
+        return comprobar()
+
+    def _red_metricas_ok(self) -> bool:
+        return self._sh(f"ip -4 -o addr show | grep -qw {shlex.quote(self._a.metricas_ip)}", 10)[0] == 0
+
+    def _levantar_todo(self) -> str:
+        """Core (si está parado), red de métricas de Grafana, la secuencia del UE (gNB recién arrancado,
+        N2, UE, IP, túnel y ping), Telegraf y salida a Internet. Cada paso queda en la secuencia."""
+        a = self._a
+        if self._core_ok() is True:
+            self._omitir("core", "ya estaba en marcha")
+        else:
+            with self._fase("core", "iniciando el core…"):
+                self._iniciar_core()
+                if not self._esperar(lambda: self._core_ok() is True, 30):
+                    raise RuntimeError(f"el contenedor {a.core_contenedor} no está en marcha tras 30 s")
+                self._dormir(10)  # el AMF tarda en abrir N2 (38412); como lab.sh
+
+        try:
+            config = Path(a.gnb_config).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            config = ""
+        if a.metricas_ip not in config:
+            self._omitir("monitorizacion", f"el gNB no publica métricas en {a.metricas_ip}")
+        elif self._red_metricas_ok():
+            self._omitir("monitorizacion", "ya estaba en marcha")
+        else:
+            with self._fase("monitorizacion", "levantando Telegraf, InfluxDB y Grafana…"):
+                ui = Path(a.ocudu_docker) / a.compose_ui
+                if not ui.is_file():
+                    raise RuntimeError(f"no encuentro {ui}: pon su nombre en NEMOTEL_UI_COMPOSE (nemotel.env)")
+                self._comprobar(f"cd {shlex.quote(str(a.ocudu_docker))} && docker compose -f {shlex.quote(a.compose_ui)} up -d", 300)
+                if not self._esperar(self._red_metricas_ok, 30):
+                    raise RuntimeError(f"la red de métricas {a.metricas_ip} no apareció en 30 s")
+
+        resultado = self._iniciar_ue()
+
+        # Telegraf no se reconecta solo al WebSocket de un gNB nuevo: se reinicia (si no, solo Grafana lo nota)
+        self._sec_activa.empezar("telegraf")
+        _rc, nombres = self._sh("docker ps --format '{{.Names}}'", 15)
+        telegraf = next((n for n in nombres.split() if "telegraf" in n.lower()), None)
+        if telegraf is None:
+            self._marcar("telegraf", "omitido", "no hay contenedor de Telegraf")
+        elif self._sh(f"docker restart {shlex.quote(telegraf)}", 60)[0] == 0:
+            self._marcar("telegraf", "ok", telegraf)
+        else:
+            self._marcar("telegraf", "aviso", f"no se pudo reiniciar {telegraf}: Grafana puede no ver el gNB")
+
+        # Salida a Internet del UE (NAT por la interfaz de la ruta por defecto); si falla, es un aviso
+        self._sec_activa.empezar("nat")
+        _rc, ruta = self._sh("ip route show default", 10)
+        m = re.search(r"\bdev (\S+)", ruta)
+        if not m:
+            self._marcar("nat", "aviso", "el equipo no tiene ruta por defecto: el UE no saldrá a Internet")
+        else:
+            wan = m.group(1)
+            regla = f"POSTROUTING -o {shlex.quote(wan)} -j MASQUERADE"
+            self._sh("sysctl -qw net.ipv4.ip_forward=1", 10)
+            if self._sh(f"iptables -t nat -C {regla}", 10)[0] == 0:
+                self._marcar("nat", "ok", f"ya estaba, por {wan}")
+            elif self._sh(f"iptables -t nat -A {regla}", 10)[0] == 0:
+                self._nat_if = wan
+                self._marcar("nat", "ok", f"por {wan}")
+            else:
+                self._marcar("nat", "aviso", "iptables no pudo añadir la regla: el UE no saldrá a Internet")
+        return f"laboratorio levantado; {resultado}"
+
+    def _guardar_sesion(self) -> str:
+        from .archivo import guardar_sesion
+
+        a = self._a
+        destino = guardar_sesion(
+            a.archivo,
+            logs=a.logs,
+            ficheros=[(a.ue_log, "ue.log"), (a.gnb_log, "gnb.log"), (self._consola("gnb"), "gnb_consola.log"), (self._consola("ue"), "ue_consola.log")],
+            configs=[Path(a.ue_config), Path(a.gnb_config)],
+        )
+        return f"logs guardados en {destino}" if destino else "no había logs nuevos que guardar"
+
+    def _detener_todo(self, con_core: bool) -> str:
+        """Simulador, UE y gNB, y guarda los logs de la sesión (lo que hace lab.sh stop). Con
+        `con_core`, además el core, Grafana, la ruta a los UEs, el espacio de nombres y el NAT."""
+        a = self._a
+        partes = []
+        if self._simulador_activo or self._sh(f"pgrep -f '[i]perf3 .*-p {a.puerto_iperf}'", 10)[0] == 0:
+            self._paso("parando el simulador…")
+            self._sh(f"pkill -f '[i]perf3 .*-p {a.puerto_iperf}'", 10)
+            partes.append("simulador parado")
+        self._parar_gnb()
+        partes.append("UE y gNB parados")
+        self._paso("guardando los logs de la sesión…")
+        partes.append(self._guardar_sesion())
+        if self._nat_if or con_core:
+            wan = self._nat_if
+            if wan and self._sh(f"iptables -t nat -D POSTROUTING -o {shlex.quote(wan)} -j MASQUERADE", 10)[0] == 0:
+                partes.append(f"NAT por {wan} quitado")
+            self._nat_if = None
+        if con_core:
+            self._paso("parando el core y Grafana…")
+            ocudu = Path(a.ocudu_docker)
+            if (ocudu / a.compose_ui).is_file():
+                self._sh(f"cd {shlex.quote(str(ocudu))} && docker compose -f {shlex.quote(a.compose_ui)} down", 300)
+            if (ocudu / "docker-compose.yml").is_file():
+                self._comprobar(f"cd {shlex.quote(str(ocudu))} && docker compose down", 300)
+            else:
+                self._comprobar(f"docker stop {shlex.quote(a.core_contenedor)}", 120)
+            partes.append("core y Grafana parados")
+            self._sh(f"ip netns del {shlex.quote(a.netns)}", 10)
+            self._sh(f"ip route del {a.ue_subred}", 10)
+            partes.append(f"ruta {a.ue_subred} y espacio de nombres {a.netns} quitados")
+        return "; ".join(partes)
 
     # --- acciones sobre el UE: limitar, bloquear y liberar ------------------------------------
 

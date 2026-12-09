@@ -35,7 +35,7 @@ PASOS = {
 
 PLAN_GNB = ["gnb", "gnb_started", "n2"]
 PLAN_UE = ["parar", *PLAN_GNB, "red", "ue", "ip", "tunel", "ping"]
-PLAN_TODO = ["core", "monitorizacion", "red", "parar", *PLAN_GNB, "telegraf", "ue", "ip", "tunel", "nat", "ping"]
+PLAN_TODO = ["core", "monitorizacion", *PLAN_UE, "telegraf", "nat"]
 
 
 def _iso(momento: datetime | None) -> str | None:

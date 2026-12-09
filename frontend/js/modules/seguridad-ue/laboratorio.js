@@ -75,6 +75,14 @@ function nota(texto, iconName = "info") {
 
 const PIEZAS = [
   {
+    titulo: "Todo",
+    acciones: [
+      { id: "levantar_todo", label: "Levantar todo" },
+      { id: "detener_todo", label: "Detener todo", confirmar: true },
+      { id: "detener_todo_y_core", label: "Detener todo y el core", confirmar: true },
+    ],
+  },
+  {
     titulo: "Core",
     acciones: [
       { id: "iniciar_core", label: "Iniciar" },
@@ -163,7 +171,7 @@ export function panelControl({ api, toast, refrescar }) {
     panelHead({
       id: "su-lab-titulo",
       title: "Laboratorio",
-      subtitle: "Core, gNB y UE · con ZMQ, iniciar el UE reinicia el gNB si hace falta",
+      subtitle: "Todo de una vez o pieza a pieza · con ZMQ, iniciar el UE reinicia el gNB si hace falta",
       iconName: "terminal",
     }),
     aviso,

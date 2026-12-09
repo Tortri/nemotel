@@ -55,7 +55,8 @@ Solo lectura, con datos reales (el laboratorio ya en marcha):
 ~/nemotel/scripts/arrancar.sh
 ```
 
-Con control del laboratorio (iniciar y parar, simulador, acciones). Pon antes
+Con control del laboratorio («Levantar todo», «Detener todo», iniciar y parar cada pieza, simulador,
+acciones). Pon antes
 `NEMOTEL_SEGURIDAD_CONTROL=1` en `nemotel.env`:
 
 ```bash

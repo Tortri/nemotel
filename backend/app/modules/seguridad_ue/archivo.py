@@ -16,7 +16,9 @@ los intentos de cada ue.log guardado se pasan al historial (sin duplicar los que
 """
 
 import gzip
+import os
 import re
+import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -128,3 +130,60 @@ class Archivo:
             if (not solo_problemas or PROBLEMA.search(linea)) and (not buscar or buscar in linea.lower())
         ]
         return coinciden[-limite:], len(coinciden)
+
+
+def _devolver_al_usuario(ruta: Path) -> None:
+    """Con sudo, lo crea root: se le devuelve al usuario que lanzó sudo (como hace lab.sh)."""
+    uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
+    if not uid or not gid or os.geteuid() != 0:
+        return
+    try:
+        os.chown(ruta, int(uid), int(gid))
+    except (OSError, ValueError):
+        pass
+
+
+def guardar_sesion(
+    archivo: Path, logs: Path, ficheros: list[tuple[Path, str]], configs: list[Path], conservar: int | None = None
+) -> Path | None:
+    """Guarda los logs de la sesión que acaba como lo hace `lab.sh stop`, en el mismo formato y con
+    la misma marca (`Logs/.last_saved`), así que una sesión no se guarda dos veces aunque se pare
+    una vez desde el portal y otra con lab.sh. Devuelve la carpeta creada, o None si no había nada nuevo.
+
+    `ficheros` son (ruta del log, nombre dentro de la sesión): ue.log, gnb.log y las dos consolas.
+    Las consolas se vacían después, como hace lab.sh."""
+    conservar = conservar or int(os.environ.get("NEMOTEL_LAB_KEEP", "50"))
+    referencia = next((r for r, _n in ficheros if r.is_file() and r.stat().st_size > 0), None)
+    if referencia is None:
+        return None
+    marca = str(int(referencia.stat().st_mtime))
+    ultima = Path(logs) / ".last_saved"
+    try:
+        if ultima.read_text(encoding="utf-8").strip() == marca:
+            return None  # ya guardada
+    except OSError:
+        pass
+    # Nombre: cuándo terminó la sesión (última escritura en su log), en hora local, como lab.sh
+    destino = Path(archivo) / datetime.fromtimestamp(int(marca)).strftime("%Y-%m-%d_%H%M%S")
+    destino.mkdir(parents=True, exist_ok=True)
+    for ruta, nombre in ficheros:
+        if not ruta.is_file() or ruta.stat().st_size == 0:
+            continue
+        with open(ruta, "rb") as origen, gzip.open(destino / f"{nombre}.gz", "wb") as comprimido:
+            shutil.copyfileobj(origen, comprimido)
+        _devolver_al_usuario(destino / f"{nombre}.gz")
+    for config in configs:
+        if config.is_file():
+            shutil.copy2(config, destino / config.name)
+            _devolver_al_usuario(destino / config.name)
+    _devolver_al_usuario(destino)
+    ultima.parent.mkdir(parents=True, exist_ok=True)
+    ultima.write_text(marca + "\n", encoding="utf-8")
+    for ruta, nombre in ficheros:
+        if nombre.endswith("_consola.log") and ruta.is_file():
+            ruta.write_bytes(b"")
+    # Solo se conservan las `conservar` más recientes (las carpetas se llaman por fecha)
+    sesiones = sorted(d for d in Path(archivo).iterdir() if d.is_dir() and SESION.match(d.name))
+    for vieja in sesiones[:-conservar]:
+        shutil.rmtree(vieja, ignore_errors=True)
+    return destino

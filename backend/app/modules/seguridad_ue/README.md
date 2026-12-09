@@ -88,6 +88,25 @@ NEMOTEL no estuviera abierto, y en «Sesiones guardadas» se pueden leer los fic
 o ver solo los errores y avisos. Los nombres cortos de antes (`ARM=`, `OCUDU=`, `LOGS=`…) siguen
 valiendo: `OCUDU=~/ocudu/docker ./lab.sh start`.
 
+## Levantar todo y detener todo (T15)
+
+Los botones de «Todo» en el panel «Laboratorio» hacen desde el portal lo mismo que `lab.sh start` y
+`lab.sh stop`:
+
+- **Levantar todo**: inicia el core si está parado (`docker compose up -d <servicio>` en la carpeta
+  de OCUDU, y 10 s para que el AMF abra N2), la red de métricas de Grafana si el gNB la usa y no está
+  (`docker compose -f docker-compose.ui.yml up -d`), la secuencia del UE (gNB recién arrancado, N2,
+  UE, IP, túnel y ping), reinicia Telegraf para que Grafana vea el gNB nuevo y pone el NAT para que
+  el UE salga a Internet. Lo que ya estaba en marcha no se toca. Todo queda en la secuencia de arranque.
+- **Detener todo**: para el simulador, el UE y el gNB, guarda los logs de la sesión en
+  `<Logs>/old/<fecha_hora>/` (mismo formato y misma marca `.last_saved` que `lab.sh`, así que nunca
+  se guarda dos veces) y quita el NAT que puso «Levantar todo». El core y Grafana siguen en marcha,
+  como supone el plan (el core se levanta a mano).
+- **Detener todo y el core**: lo anterior y además `docker compose down` de Grafana y del core, la
+  ruta a los UEs y el espacio de nombres, como `lab.sh stop`.
+
+Los dos «Detener» piden una segunda pulsación.
+
 ## Secuencia de arranque (T24)
 
 Al iniciar o reiniciar el gNB o el UE, el control apunta cada paso con su marca de tiempo: parar lo

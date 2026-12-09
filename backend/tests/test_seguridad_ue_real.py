@@ -775,3 +775,147 @@ def test_las_secuencias_de_ejemplo_cumplen_el_contrato():
     for s in ejemplos:
         if s.estado == "ok":
             assert s.total_s == pytest.approx(sum(p.duracion_s or 0 for p in s.pasos), abs=0.05)
+
+
+# --- Levantar y detener todo (T15) ----------------------------------------------------------------
+
+
+class EquipoTodo(Equipo):
+    """Equipo con el core y la monitorización parados al principio: docker compose los arranca."""
+
+    def __init__(self):
+        super().__init__()
+        self.core = False
+        self.metricas = False
+        self.nat: list[str] = []
+        self.iperf = False
+
+    def sh(self, orden, timeout=120):
+        if orden.endswith("docker compose up -d 5gc"):
+            self.ordenes.append(orden)
+            self.core = True
+            return 0, ""
+        if "docker compose -f docker-compose.ui.yml up -d" in orden:
+            self.ordenes.append(orden)
+            self.metricas = True
+            return 0, ""
+        if "grep -qw 172.19.1.1" in orden:
+            self.ordenes.append(orden)
+            return (0, "") if self.metricas else (1, "")
+        if orden.endswith("docker compose down") or "docker compose -f docker-compose.ui.yml down" in orden:
+            self.ordenes.append(orden)
+            self.core = self.core and "ui.yml" in orden
+            self.metricas = False
+            return 0, ""
+        if orden.startswith("docker ps"):
+            self.ordenes.append(orden)
+            return 0, "open5gs_5gc\ntelegraf\ngrafana"
+        if orden == "ip route show default":
+            self.ordenes.append(orden)
+            return 0, "default via 192.168.1.1 dev enp0s3 proto dhcp"
+        if orden.startswith("iptables -t nat -C"):
+            self.ordenes.append(orden)
+            return (0, "") if self.nat else (1, "")
+        if orden.startswith("iptables -t nat -A"):
+            self.nat.append(orden.split(" -o ")[1].split()[0])
+        if orden.startswith("iptables -t nat -D"):
+            self.nat.clear()
+        if orden.startswith("pgrep -f '[i]perf3"):
+            self.ordenes.append(orden)
+            return (0, "999") if self.iperf else (1, "")
+        return super().sh(orden, timeout)
+
+
+@pytest.fixture()
+def con_ocudu(ajustes, tmp_path):
+    (tmp_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (tmp_path / "docker-compose.ui.yml").write_text("services: {}\n", encoding="utf-8")
+    return ajustes
+
+
+def test_levantar_todo_arranca_core_metricas_gnb_ue_telegraf_y_nat_en_orden(con_ocudu):
+    equipo = EquipoTodo()
+    lab = laboratorio(con_ocudu, equipo)
+    mensaje = lab.controlar(AccionLab.levantar_todo)
+    assert "laboratorio levantado" in mensaje and "10.45.1.2" in mensaje
+    orden = [
+        "docker compose up -d 5gc", "docker compose -f docker-compose.ui.yml up -d", "lanzar gnb -c",
+        "lanzar srsue", "ip route replace default via 10.45.1.1", "docker restart telegraf", "iptables -t nat -A",
+    ]
+    indices = [equipo.indice(t) for t in orden]
+    assert indices == sorted(indices)
+    sec = lab.estado().secuencia
+    assert sec.accion == "levantar_todo" and sec.estado == "ok"
+    estados = {p.id: p.estado for p in sec.pasos}
+    assert [p.id for p in sec.pasos][:2] == ["core", "monitorizacion"]
+    assert all(estados[i] == "ok" for i in ("core", "monitorizacion", "gnb_started", "n2", "ip", "tunel", "telegraf", "nat"))
+    assert equipo.nat == ["enp0s3"]
+
+
+def test_levantar_todo_no_toca_lo_que_ya_estaba_en_marcha(con_ocudu):
+    equipo = EquipoTodo()
+    equipo.core, equipo.metricas, equipo.nat = True, True, ["enp0s3"]
+    lab = laboratorio(con_ocudu, equipo)
+    lab.controlar(AccionLab.levantar_todo)
+    assert not any("docker compose" in o and "up -d" in o for o in equipo.ordenes)
+    estados = {p.id: (p.estado, p.detalle) for p in lab.estado().secuencia.pasos}
+    assert estados["core"] == ("omitido", "ya estaba en marcha")
+    assert estados["monitorizacion"] == ("omitido", "ya estaba en marcha")
+    assert estados["nat"] == ("ok", "ya estaba, por enp0s3")
+
+
+def test_levantar_todo_sin_carpeta_de_ocudu_falla_en_el_core_con_un_mensaje_claro(ajustes, tmp_path):
+    lab = laboratorio(AjustesSeguridad(**{**ajustes.__dict__, "ocudu_docker": tmp_path / "no-existe"}), EquipoTodo())
+    assert "NEMOTEL_OCUDU_DOCKER" in lab.controlar(AccionLab.levantar_todo)
+    sec = lab.estado().secuencia
+    estados = {p.id: p.estado for p in sec.pasos}
+    assert sec.estado == "error" and estados["core"] == "error" and estados["gnb"] == "pendiente"
+
+
+def test_detener_todo_para_ue_gnb_y_simulador_y_guarda_la_sesion_sin_tocar_el_core(con_ocudu):
+    equipo = EquipoTodo()
+    lab = laboratorio(con_ocudu, equipo)
+    lab.controlar(AccionLab.levantar_todo)
+    (con_ocudu.logs / "ue_consola.log").write_text("UE attached\n", encoding="utf-8")
+    Path(con_ocudu.ue_log).write_text("2026-12-02T10:00:00.000000 [NAS5G  ] [I] Sending Registration Request\n")
+    equipo.iperf = True
+    equipo.ordenes.clear()
+    mensaje = lab.controlar(AccionLab.detener_todo)
+    assert "simulador parado" in mensaje and "UE y gNB parados" in mensaje and "logs guardados" in mensaje
+    assert equipo.indice("pkill -f '[i]perf3") < equipo.indice("pkill -INT -x srsue") < equipo.indice("pkill -INT -x gnb")
+    assert equipo.core is True and not any("docker compose" in o for o in equipo.ordenes)
+    assert equipo.nat == []  # el NAT que puso «Levantar todo» se quita
+    [sesion] = list(con_ocudu.archivo.iterdir())
+    assert {f.name for f in sesion.iterdir()} >= {"ue.log.gz", "ue_consola.log.gz", "gnb_consola.log.gz", "ue_zmq.conf"}
+    assert (con_ocudu.logs / "ue_consola.log").read_text() == ""  # la consola se vacía, como en lab.sh
+    # Parar otra vez no guarda la misma sesión dos veces
+    assert "no había logs nuevos" in lab.controlar(AccionLab.detener_todo)
+
+
+def test_detener_todo_y_core_lo_quita_todo_como_lab_sh_stop(con_ocudu):
+    equipo = EquipoTodo()
+    lab = laboratorio(con_ocudu, equipo)
+    lab.controlar(AccionLab.levantar_todo)
+    mensaje = lab.controlar(AccionLab.detener_todo_y_core)
+    assert "core y Grafana parados" in mensaje
+    assert equipo.indice("docker compose -f docker-compose.ui.yml down") < equipo.indice("docker compose down")
+    assert "ip netns del ue1" in equipo.ordenes and "ip route del 10.45.0.0/16" in equipo.ordenes
+
+
+def test_guardar_sesion_usa_el_formato_de_lab_sh_y_conserva_las_ultimas(tmp_path):
+    import gzip
+    import os
+
+    from app.modules.seguridad_ue.archivo import Archivo, guardar_sesion
+
+    logs = tmp_path / "Logs"
+    logs.mkdir()
+    ue = logs / "ue.log"
+    for n in range(3):
+        ue.write_text(f"sesion {n}\n", encoding="utf-8")
+        os.utime(ue, (1_765_000_000 + 100 * n, 1_765_000_000 + 100 * n))
+        guardar_sesion(logs / "old", logs, [(ue, "ue.log")], [], conservar=2)
+    sesiones = Archivo(logs / "old").ids()
+    assert len(sesiones) == 2  # solo las 2 más recientes
+    assert gzip.decompress((logs / "old" / sesiones[0] / "ue.log.gz").read_bytes()) == b"sesion 2\n"
+    assert (logs / ".last_saved").read_text().strip() == str(1_765_000_200)

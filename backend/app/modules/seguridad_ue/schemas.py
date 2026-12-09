@@ -164,6 +164,10 @@ class AccionLab(str, Enum):
     iniciar_ue = "iniciar_ue"        # reinicia el gNB si hace falta (con ZMQ el UE necesita un gNB recién arrancado)
     parar_ue = "parar_ue"
     reiniciar_ue = "reiniciar_ue"
+    # T15: todo de una vez (lo que hace lab.sh start / stop)
+    levantar_todo = "levantar_todo"              # core si hace falta, red de métricas, gNB, UE, túnel y NAT
+    detener_todo = "detener_todo"                # simulador, UE y gNB, y guarda los logs de la sesión
+    detener_todo_y_core = "detener_todo_y_core"  # lo anterior y además core, Grafana, rutas, netns y NAT
 
 
 class Direccion(str, Enum):

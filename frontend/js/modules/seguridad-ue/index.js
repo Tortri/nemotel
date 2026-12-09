@@ -30,7 +30,6 @@ import {
   panelControl,
   panelHistorial,
   panelSecuencia,
-  panelSesiones,
   panelSimulador,
   postAccion,
 } from "./laboratorio.js";
@@ -109,7 +108,6 @@ export default {
     const lab = panelControl({ api: API, toast, refrescar });
     const sim = panelSimulador({ api: API, toast, refrescar });
     const hist = panelHistorial();
-    const ses = panelSesiones({ api: API, toast });
     const conf = panelConfiguracion({ api: API, toast });
     const seq = panelSecuencia({ api: API });
 
@@ -123,11 +121,9 @@ export default {
       h("div", { class: "su__lab" }, lab.panel, sim.panel),
       seq.panel,
       hist.panel,
-      ses.panel,
       rulesPanel,
     );
     container.append(root);
-    ses.cargar();
     conf.cargar();
     tablePanel.append(h("div", { class: "skeleton", "aria-hidden": "true" }));
 

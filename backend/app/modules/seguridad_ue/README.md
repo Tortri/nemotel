@@ -16,7 +16,7 @@ acciones sobre el UE (limitar, bloquear, liberar), todo con historial.
 | `collectors/registros_ue.py` | Intentos de registro leídos de `ue.log` (patrones del portal de Edison) |
 | `collectors/real.py` | Junta lo anterior en la fuente real (`NEMOTEL_SOURCE=real`) |
 | `historial.py` | SQLite: registros del UE, eventos (auditoría) y UEs bloqueados |
-| `archivo.py` | Sesiones guardadas por `lab.sh` (solo lectura): sus registros pasan al historial y sus ficheros se leen desde la pantalla |
+| `archivo.py` | Sesiones guardadas al detener el laboratorio: las guarda (`guardar_sesion`) y pasa sus registros al historial. Sus ficheros se leen en la pestaña Logs |
 | `lab.sh` | Arranca, para y consulta todo el laboratorio, y guarda los logs de cada sesión |
 | `laboratorio.py` | Control del laboratorio, simulador y acciones; solo con sudo y el control activado |
 | `secuencia.py` | Secuencia de arranque (T24): cada paso con su marca de tiempo, su duración y el total |
@@ -84,8 +84,8 @@ cd ~/ARM
 Cada sesión se guarda comprimida en `<Logs>/old/<fecha_hora>/` (`ue.log`, el log del gNB, las dos
 consolas y una copia de `ue_zmq.conf` y `gnb_zmq.yaml`); se conservan las 50 últimas
 (`NEMOTEL_LAB_KEEP`). NEMOTEL lee esa carpeta: los registros de cada sesión pasan al historial aunque
-NEMOTEL no estuviera abierto, y en «Sesiones guardadas» se pueden leer los ficheros, buscar en ellos
-o ver solo los errores y avisos. Los nombres cortos de antes (`ARM=`, `OCUDU=`, `LOGS=`…) siguen
+NEMOTEL no estuviera abierto, y en la pestaña Logs («Sesiones guardadas») se pueden leer los
+ficheros, buscar en ellos o ver solo los errores y avisos. Los nombres cortos de antes (`ARM=`, `OCUDU=`, `LOGS=`…) siguen
 valiendo: `OCUDU=~/ocudu/docker ./lab.sh start`.
 
 ## Levantar todo y detener todo (T15)

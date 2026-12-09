@@ -355,45 +355,6 @@
   white-space: nowrap;
 }
 
-/* Sesiones guardadas y visor de ficheros */
-.su-ses__ficheros {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.su-ses__visor {
-  margin-top: 16px;
-}
-
-.su-ses__controles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.su-ses__buscar {
-  flex: 1 1 260px;
-  max-width: 420px;
-}
-
-.su-ses__cuenta {
-  margin-top: 8px;
-}
-
-.su-ses__texto {
-  margin-top: 8px;
-  max-height: 420px;
-  overflow: auto;
-  padding: 12px;
-  border-radius: var(--r-ctl);
-  background: var(--tile);
-  font-size: 12px;
-  line-height: 18px;
-  white-space: pre;
-}
-
 /* --- Configuración del laboratorio --- */
 .su-conf__resumen {
   display: flex;

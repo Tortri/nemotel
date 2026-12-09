@@ -22,6 +22,7 @@ laboratorio para probarse.
 
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -226,22 +227,41 @@ class Laboratorio:
     def _consola(self, clave: str) -> Path:
         return self._a.logs / f"{clave}_consola.log"
 
+    # --- comprobaciones previas: si falta algo, un mensaje que diga dónde se buscó y qué fijar ---
+
+    @staticmethod
+    def _exigir_fichero(ruta: Path, que: str, variable: str) -> None:
+        if not Path(ruta).is_file():
+            raise RuntimeError(f"no encuentro {que} en {ruta}: pon su ruta en {variable} (nemotel.env)")
+
+    def _exigir_ejecutable(self, ejecutable: str, variable: str) -> None:
+        if self._sh(f"command -v {shlex.quote(ejecutable)}", 10)[0] != 0:
+            raise RuntimeError(
+                f"no encuentro el ejecutable «{ejecutable}» (ni en el PATH de root): "
+                f"pon su ruta completa en {variable} (nemotel.env)"
+            )
+
     def _iniciar_gnb(self) -> None:
         if self._core_ok() is not True:
             raise RuntimeError("el core no está en marcha: inícialo primero")
+        self._exigir_fichero(self._a.gnb_config, "la configuración del gNB", "NEMOTEL_GNB_CONFIG")
+        self._exigir_ejecutable(self._a.gnb_bin, "NEMOTEL_GNB_BIN")
         # Si el gNB publica sus métricas en el puente de Grafana (172.19.1.1), ese puente debe existir
         try:
             config = self._a.gnb_config.read_text(encoding="utf-8", errors="replace")
         except OSError as error:
             raise RuntimeError(f"no se puede leer {self._a.gnb_config}: {error}") from error
-        if "172.19.1.1" in config and self._sh("ip -4 -o addr show | grep -qw 172.19.1.1", 10)[0] != 0:
+        metricas = self._a.metricas_ip
+        if metricas in config and self._sh(f"ip -4 -o addr show | grep -qw {shlex.quote(metricas)}", 10)[0] != 0:
             raise RuntimeError(
-                "falta la red de métricas 172.19.1.1: levanta Grafana como en la guía del laboratorio y vuelve a intentarlo"
+                f"falta la red de métricas {metricas}: levanta Grafana como en la guía del laboratorio y vuelve a intentarlo"
             )
         self._paso("iniciando el gNB…")
         consola = self._consola("gnb")
         inicio = consola.stat().st_size if consola.exists() else 0
-        self._procesos["gnb"] = self._lanzar(f"{self._a.gnb_bin} -c {self._a.gnb_config}", consola)
+        self._procesos["gnb"] = self._lanzar(
+            f"{shlex.quote(self._a.gnb_bin)} -c {shlex.quote(str(self._a.gnb_config))}", consola
+        )
         self._gnb_usado = False
         for _ in range(90):  # espera a "gNB started" y a la asociación N2 con el AMF
             if self._arrancado(consola, inicio) and self._n2_ok():
@@ -260,6 +280,15 @@ class Laboratorio:
                 return b"gNB started" in f.read()
         except OSError:
             return False
+
+    def _iniciar_core(self) -> None:
+        a = self._a
+        if not (Path(a.ocudu_docker) / "docker-compose.yml").is_file():
+            raise RuntimeError(
+                f"no encuentro docker-compose.yml en {a.ocudu_docker}: pon la carpeta docker de OCUDU "
+                "en NEMOTEL_OCUDU_DOCKER (nemotel.env)"
+            )
+        self._comprobar(f"cd {shlex.quote(str(a.ocudu_docker))} && docker compose up -d {shlex.quote(a.core_servicio)}", 300)
 
     def _parar_gnb(self) -> None:
         if self._vivo(self._ue):
@@ -281,6 +310,8 @@ class Laboratorio:
         imsi = self._imsi_lab()
         if self._historial.esta_bloqueado(imsi):
             raise RuntimeError(f"el UE {imsi} está bloqueado: libéralo antes de iniciarlo")
+        self._exigir_fichero(self._a.ue_config, "la configuración del UE", "NEMOTEL_UE_CONFIG")
+        self._exigir_ejecutable(self._a.ue_bin, "NEMOTEL_SRSUE_BIN")
         if self._vivo(self._ue):
             self._paso("parando el UE…")
             self._parar(self._ue)
@@ -291,7 +322,9 @@ class Laboratorio:
         self._netns()
         self._ruta_ues()
         self._paso("iniciando el UE…")
-        self._procesos["ue"] = self._lanzar(f"{self._a.ue_bin} {self._a.ue_config}", self._consola("ue"))
+        self._procesos["ue"] = self._lanzar(
+            f"{shlex.quote(self._a.ue_bin)} {shlex.quote(str(self._a.ue_config))}", self._consola("ue")
+        )
         self._gnb_usado = True
         for _ in range(90):  # espera la IP del UE y crea su ruta por defecto
             ip = self._ue_ip()
@@ -316,10 +349,10 @@ class Laboratorio:
                 self._netns()
                 return f"ruta a {a.ue_subred} vía {a.core_ip} y espacio de nombres {a.netns} listos"
             if accion is AccionLab.iniciar_core:
-                self._comprobar(f"cd {a.ocudu_docker} && docker compose up -d 5gc", 300)
+                self._iniciar_core()
                 return "core iniciado"
             if accion is AccionLab.parar_core:
-                self._comprobar(f"docker stop {a.core_contenedor}", 120)
+                self._comprobar(f"docker stop {shlex.quote(a.core_contenedor)}", 120)
                 return "core detenido"
             if accion is AccionLab.iniciar_gnb:
                 if self._vivo(self._gnb):

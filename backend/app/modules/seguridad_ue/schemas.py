@@ -263,3 +263,23 @@ class LineasFichero(BaseModel):
     fichero: str
     total: int                 # cuántas líneas cumplen el filtro
     lineas: list[str]          # las últimas `limite` de ellas
+
+
+class AjusteLab(BaseModel):
+    """Un ajuste del laboratorio: su valor, de dónde sale y, si falta, qué hacer."""
+
+    clave: str
+    titulo: str
+    valor: str
+    variable: str | None = None    # la variable NEMOTEL_* que lo fija
+    origen: str                    # «nemotel.env o variable», «buscado» o «fijo»
+    estado: Estado                 # ok, warning (aún no existe), critical (falta) o na (no se comprueba)
+    mensaje: str | None = None     # dónde se buscó y qué variable fijar
+
+
+class ConfiguracionLab(BaseModel):
+    """Respuesta de GET /api/seguridad_ue/configuracion."""
+
+    fichero_env: str | None        # el nemotel.env que cargó el script de arranque, si cargó alguno
+    faltan: int                    # ajustes en rojo
+    ajustes: list[AjusteLab]

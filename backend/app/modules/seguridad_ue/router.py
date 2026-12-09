@@ -23,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ...core.config import get_settings
 from . import reglas
-from .ajustes import get_ajustes
+from .ajustes import diagnostico, fichero_env, get_ajustes
 from .archivo import Archivo, fin_de_sesion
 from .collectors import mock
 from .historial import Historial as BaseDeDatos
@@ -32,6 +32,8 @@ from .schemas import (
     UE,
     Accion,
     AccionLab,
+    AjusteLab,
+    ConfiguracionLab,
     Direccion,
     EstadoControl,
     EstadoModo,
@@ -306,7 +308,17 @@ def lineas_fichero(
     return LineasFichero(sesion=sesion, fichero=fichero, total=total, lineas=lineas)
 
 
-# --- Laboratorio: control, simulador y acciones ---------------------------------------------
+# --- Laboratorio: configuración, control, simulador y acciones ---------------------------------
+
+
+@router.get("/configuracion", response_model=ConfiguracionLab)
+def configuracion() -> ConfiguracionLab:
+    """Qué rutas, ejecutables y nombres usa el laboratorio, de dónde salen (nemotel.env o búsqueda
+    en los sitios habituales) y, si algo falta, dónde se ha buscado y qué variable fijar."""
+    ajustes = [AjusteLab(**fila) for fila in diagnostico(get_ajustes())]
+    faltan = sum(1 for a in ajustes if a.estado == "critical")  # Estado es un str Enum
+    return ConfiguracionLab(fichero_env=fichero_env(), faltan=faltan, ajustes=ajustes)
+
 
 
 @router.get("/control", response_model=EstadoControl)

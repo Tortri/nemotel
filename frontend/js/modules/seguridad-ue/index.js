@@ -26,6 +26,7 @@ import { trafficChart } from "./chart.js";
 import {
   confirmar,
   esperaConfirmacion,
+  panelConfiguracion,
   panelControl,
   panelHistorial,
   panelSesiones,
@@ -108,6 +109,7 @@ export default {
     const sim = panelSimulador({ api: API, toast, refrescar });
     const hist = panelHistorial();
     const ses = panelSesiones({ api: API, toast });
+    const conf = panelConfiguracion({ api: API, toast });
 
     const root = h(
       "div",
@@ -115,6 +117,7 @@ export default {
       modePanel,
       tablePanel,
       h("div", { class: "su__detail" }, chartPanel, whyPanel),
+      conf.panel,
       h("div", { class: "su__lab" }, lab.panel, sim.panel),
       hist.panel,
       ses.panel,
@@ -122,6 +125,7 @@ export default {
     );
     container.append(root);
     ses.cargar();
+    conf.cargar();
     tablePanel.append(h("div", { class: "skeleton", "aria-hidden": "true" }));
 
     // --- Política de mitigación ---------------------------------------------------------------

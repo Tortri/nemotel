@@ -709,3 +709,115 @@ export function panelSesiones({ api, toast }) {
 
   return { panel, cargar };
 }
+
+// --- Configuración del laboratorio (nemotel.env y lo que se encuentra solo) ------------------------
+
+/** Panel con cada ruta, ejecutable y nombre que usa el laboratorio, de dónde sale y, si falta,
+ *  dónde se ha buscado y qué variable poner en nemotel.env. Devuelve { panel, cargar() }. */
+export function panelConfiguracion({ api, toast }) {
+  const resumen = h("p", { class: "su-conf__resumen", role: "status" });
+  const tabla = h("div");
+  const detalles = h(
+    "details",
+    { class: "su-conf" },
+    h("summary", { class: "su-conf__summary" }, "Ver todos los ajustes"),
+    tabla,
+  );
+
+  function pintar(datos) {
+    clear(resumen);
+    const env = datos.fichero_env
+      ? `nemotel.env: ${datos.fichero_env}`
+      : "Sin nemotel.env: valores por defecto y lo que se ha encontrado en la carpeta personal.";
+    if (datos.faltan > 0) {
+      resumen.append(
+        badge("critical", { label: datos.faltan === 1 ? "Falta 1 ajuste" : `Faltan ${fmt(datos.faltan)} ajustes`, compact: true }),
+        h("span", { class: "mono muted" }, env),
+      );
+      detalles.open = true; // si falta algo, se ve sin tener que abrirlo
+    } else {
+      resumen.append(badge("ok", { label: "Todo encontrado", compact: true }), h("span", { class: "mono muted" }, env));
+    }
+    clear(tabla);
+    tabla.append(
+      h(
+        "div",
+        { class: "table-wrap" },
+        h(
+          "table",
+          { class: "data", "aria-label": "Ajustes del laboratorio" },
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              h("th", { scope: "col" }, "Ajuste"),
+              h("th", { scope: "col" }, "Valor"),
+              h("th", { scope: "col" }, "Estado"),
+              h("th", { scope: "col" }, "Variable"),
+            ),
+          ),
+          h(
+            "tbody",
+            {},
+            datos.ajustes.map((a) =>
+              h(
+                "tr",
+                {},
+                h("td", {}, a.titulo),
+                h("td", {}, h("div", { class: "mono su-conf__valor" }, a.valor), a.mensaje && h("div", { class: "cell-sub" }, a.mensaje)),
+                h(
+                  "td",
+                  {},
+                  a.estado === "na"
+                    ? h("span", { class: "muted" }, "—")
+                    : badge(a.estado, { label: { ok: "Encontrado", warning: "Aún no existe", critical: "No encontrado" }[a.estado], compact: true }),
+                ),
+                h("td", {}, a.variable ? h("code", { class: "mono" }, a.variable) : "—", h("div", { class: "cell-sub" }, a.origen)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  async function cargar() {
+    try {
+      pintar(await getJSON(`${api}/configuracion`));
+    } catch (error) {
+      clear(resumen);
+      resumen.append(badge("nodata", { label: "Sin datos", compact: true }), h("span", {}, `No se pudo leer la configuración: ${error.message}`));
+    }
+  }
+
+  const comprobar = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      onClick: async () => {
+        await cargar();
+        toast("Configuración comprobada de nuevo");
+      },
+    },
+    "Volver a comprobar",
+  );
+
+  const panel = h(
+    "section",
+    { class: "panel", "aria-labelledby": "su-conf-titulo" },
+    panelHead({
+      id: "su-conf-titulo",
+      title: "Configuración del laboratorio",
+      subtitle: "Rutas, ejecutables y nombres · nemotel.env o búsqueda en los sitios habituales",
+      iconName: "sliders",
+      right: comprobar,
+    }),
+    resumen,
+    detalles,
+  );
+
+  return { panel, cargar };
+}

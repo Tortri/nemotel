@@ -19,59 +19,73 @@ acciones sobre el UE (limitar, bloquear, liberar), todo con historial.
 | `archivo.py` | Sesiones guardadas por `lab.sh` (solo lectura): sus registros pasan al historial y sus ficheros se leen desde la pantalla |
 | `lab.sh` | Arranca, para y consulta todo el laboratorio, y guarda los logs de cada sesión |
 | `laboratorio.py` | Control del laboratorio, simulador y acciones; solo con sudo y el control activado |
-| `ajustes.py` | Rutas y opciones (`NEMOTEL_*`) |
+| `ajustes.py` | Rutas y opciones (`NEMOTEL_*`): las busca en los sitios habituales y dice qué falta |
 | `datos/` | La base de datos del historial (no se sube al repositorio) |
 
-## Tres formas de arrancarlo
+## Configuración (nativo o máquina virtual)
 
-Desde `backend/`, con el entorno virtual creado (`docs/MODULOS.md`, sección 3):
+Las rutas, el usuario, los ejecutables y los nombres de contenedores salen de `nemotel.env` (copia
+de `nemotel.env.example`, en la raíz del repositorio), que cargan `scripts/arrancar.sh` y `lab.sh`.
+Lo que no se fija se busca solo (`ajustes.py`): `~/ARM` o la carpeta personal, `~/Downloads`,
+`~/Descargas` y las carpetas de compilación, siempre en la carpeta del usuario que lanzó `sudo`.
+La guía completa, con los comandos para nativo y para VM, está en [`docs/INSTALAR.md`](../../../../docs/INSTALAR.md).
+
+El panel «Configuración del laboratorio» (y `GET /api/seguridad_ue/configuracion`) enseña cada
+ajuste, de dónde sale y, si falta, dónde se ha buscado y qué variable poner. Lo mismo en terminal:
 
 ```bash
-# 1. Datos de ejemplo: no necesita laboratorio
-NEMOTEL_SOURCE=mock ./.venv/bin/uvicorn app.main:app --port 8000
-
-# 2. Datos reales, solo lectura: el laboratorio ya en marcha (core, gNB y UE)
-NEMOTEL_SOURCE=real NEMOTEL_LAB_DIR="$HOME/ARM" ./.venv/bin/uvicorn app.main:app --port 8000
-
-# 3. Datos reales y control del laboratorio (arrancar o parar, simulador, acciones)
-sudo env NEMOTEL_SOURCE=real NEMOTEL_SEGURIDAD_CONTROL=1 NEMOTEL_LAB_DIR="$HOME/ARM" \
-  NEMOTEL_OCUDU_DOCKER="$HOME/Downloads/ocudu/docker" ./.venv/bin/uvicorn app.main:app --port 8000
+backend/app/modules/seguridad_ue/lab.sh config
 ```
-
-Después: `http://127.0.0.1:8000/#seguridad-ue`. `NEMOTEL_LAB_DIR` es la carpeta que tiene
-`Config/` (con `gnb_zmq.yaml` y `ue_zmq.conf`) y `Logs/`. `$HOME` se expande antes de `sudo`,
-así que apunta a vuestra carpeta personal y no a la de root.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `NEMOTEL_GNB_CONFIG` | `$NEMOTEL_LAB_DIR/Config/gnb_zmq.yaml` | Configuración del gNB |
-| `NEMOTEL_UE_CONFIG` | `$NEMOTEL_LAB_DIR/Config/ue_zmq.conf` | Configuración del UE (de ahí salen el IMSI y el DNN) |
-| `NEMOTEL_UE_LOG` | el `filename` de `[log]` de `ue_zmq.conf`, o `Logs/ue.log` | Log de srsue |
-| `NEMOTEL_OCUDU_DOCKER` | `~/ocudu/docker`, `~/Downloads/ocudu/docker` o `~/Descargas/ocudu/docker` | Para `docker compose up -d 5gc` |
-| `NEMOTEL_GNB_BIN`, `NEMOTEL_SRSUE_BIN` | `gnb`, `srsue` | Ejecutables, si `sudo which gnb srsue` no los encuentra |
+| `NEMOTEL_USER` | quien lanzó `sudo`, o el actual | Dueño de las carpetas del laboratorio |
+| `NEMOTEL_LAB_DIR` | `~/ARM` si existe, si no la carpeta personal | Carpeta con `Config/` y `Logs/` |
+| `NEMOTEL_GNB_CONFIG`, `NEMOTEL_UE_CONFIG` | `<lab>/Config/` o `<lab>/` | `gnb_zmq.yaml` y `ue_zmq.conf` (de ahí salen el IMSI y el DNN) |
+| `NEMOTEL_LAB_LOGS` | `<lab>/Logs` | Consolas del gNB y del UE |
+| `NEMOTEL_UE_LOG` | el `filename` de `[log]` de `ue_zmq.conf`; `/tmp/ue.log` si no fija ninguno | Log de srsue |
+| `NEMOTEL_GNB_LOG` | el `filename` de `log:` de `gnb_zmq.yaml`, o `/tmp/gnb.log` | Log del gNB |
+| `NEMOTEL_LAB_ARCHIVO` | `<Logs>/old` | Sesiones guardadas |
+| `NEMOTEL_OCUDU_DOCKER` | `~/ocudu/docker`, `~/Downloads/ocudu/docker` o `~/Descargas/ocudu/docker` | `docker compose up -d <servicio>` |
+| `NEMOTEL_GNB_BIN`, `NEMOTEL_SRSUE_BIN` | el PATH (y `/usr/local/bin`) o `~/ocudu/build/…`, `~/srsRAN_4G/build/…` | Ejecutables |
+| `NEMOTEL_CORE_CONTAINER`, `NEMOTEL_CORE_SERVICE` | `open5gs_5gc`, `5gc` | Contenedor y servicio de compose del core |
+| `NEMOTEL_UI_COMPOSE` | `docker-compose.ui.yml` | Compose de Telegraf, InfluxDB y Grafana |
+| `NEMOTEL_UE_NETNS` | `ue1` | Espacio de nombres del UE |
+| `NEMOTEL_CORE_IP`, `NEMOTEL_HOST_IP`, `NEMOTEL_UE_SUBNET`, `NEMOTEL_UE_GATEWAY`, `NEMOTEL_METRICS_IP` | `10.53.1.2`, `10.53.1.1`, `10.45.0.0/16`, `10.45.1.1`, `172.19.1.1` | Direcciones del laboratorio |
 | `NEMOTEL_SEGURIDAD_DB` | `datos/seguridad_ue.db` | Base de datos del historial |
-| `NEMOTEL_LAB_ARCHIVO` | `$NEMOTEL_LAB_DIR/Logs/old` | Sesiones guardadas por `lab.sh` |
+| `NEMOTEL_SEGURIDAD_CONTROL` | `0` | `1` activa el control (con el portal lanzado con `sudo`) |
+
+## Tres formas de arrancarlo
+
+```bash
+scripts/arrancar.sh --mock      # 1. datos de ejemplo: no necesita laboratorio
+scripts/arrancar.sh             # 2. datos reales, solo lectura: el laboratorio ya en marcha
+sudo scripts/arrancar.sh        # 3. datos reales y control (NEMOTEL_SEGURIDAD_CONTROL=1 en nemotel.env)
+```
+
+Después: `http://127.0.0.1:8000/#seguridad-ue`.
 
 ## lab.sh: el laboratorio con una orden
 
-Cópialo a la carpeta del laboratorio y ejecútalo como usuario normal (pide la contraseña de sudo una vez):
+Se ejecuta como usuario normal (pide la contraseña de sudo una vez). Mejor enlazarlo que copiarlo,
+para que siga leyendo el `nemotel.env` del repositorio:
 
 ```bash
-cp backend/app/modules/seguridad_ue/lab.sh ~/ARM/lab.sh
-chmod +x ~/ARM/lab.sh
+ln -sf ~/nemotel/backend/app/modules/seguridad_ue/lab.sh ~/ARM/lab.sh
 cd ~/ARM
+./lab.sh config    # qué rutas, ejecutables y nombres usará, y dónde ha buscado lo que falta
 ./lab.sh start     # core, Grafana, ruta, espacio de nombres, gNB, UE, ruta del UE y NAT
 ./lab.sh status
 ./lab.sh stop      # lo para todo y guarda los logs de la sesión
 ./lab.sh core      # solo core y Grafana: el gNB y el UE los arranca NEMOTEL (modo 3)
 ```
 
-Cada sesión se guarda comprimida en `~/ARM/Logs/old/<fecha_hora>/` (`ue.log`, el log del gNB si
-escribe uno, las dos consolas y una copia de `ue_zmq.conf` y `gnb_zmq.yaml`); se conservan las 50
-últimas. NEMOTEL lee esa carpeta: los registros de cada sesión pasan al historial aunque NEMOTEL no
-estuviera abierto, y en «Sesiones guardadas» se pueden leer los ficheros, buscar en ellos o ver solo
-los errores y avisos. Las rutas del script están al principio; se cambian así:
-`OCUDU=~/ocudu/docker ./lab.sh start`.
+Cada sesión se guarda comprimida en `<Logs>/old/<fecha_hora>/` (`ue.log`, el log del gNB, las dos
+consolas y una copia de `ue_zmq.conf` y `gnb_zmq.yaml`); se conservan las 50 últimas
+(`NEMOTEL_LAB_KEEP`). NEMOTEL lee esa carpeta: los registros de cada sesión pasan al historial aunque
+NEMOTEL no estuviera abierto, y en «Sesiones guardadas» se pueden leer los ficheros, buscar en ellos
+o ver solo los errores y avisos. Los nombres cortos de antes (`ARM=`, `OCUDU=`, `LOGS=`…) siguen
+valiendo: `OCUDU=~/ocudu/docker ./lab.sh start`.
 
 ## Seguridad de las acciones
 
@@ -94,7 +108,7 @@ pasarán por él.
 ## Pruebas
 
 ```bash
-./.venv/bin/pytest tests/test_seguridad_ue.py tests/test_seguridad_ue_real.py
+./.venv/bin/pytest tests/test_seguridad_ue.py tests/test_seguridad_ue_real.py tests/test_seguridad_ue_ajustes.py
 ```
 
 El equipo se simula en las pruebas: no necesitan laboratorio, sudo ni red.

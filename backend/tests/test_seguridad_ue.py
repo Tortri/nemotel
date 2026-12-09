@@ -482,6 +482,19 @@ def test_las_sesiones_guardadas_se_listan_y_se_leen(client, monkeypatch, tmp_pat
     assert client.get("/api/seguridad_ue/sesiones/2026-12-03_203612/otro.log").status_code == 404
 
 
+def test_la_configuracion_dice_que_falta_y_que_variable_fijar(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("NEMOTEL_GNB_CONFIG", str(tmp_path / "no-existe.yaml"))
+    monkeypatch.setenv("NEMOTEL_ENV_FILE", "/opt/lab/nemotel.env")
+    r = client.get("/api/seguridad_ue/configuracion")
+    assert r.status_code == 200
+    datos = r.json()
+    assert datos["fichero_env"] == "/opt/lab/nemotel.env"
+    gnb = next(a for a in datos["ajustes"] if a["clave"] == "gnb_config")
+    assert gnb["estado"] == "critical" and gnb["origen"] == "nemotel.env o variable"
+    assert "NEMOTEL_GNB_CONFIG" in gnb["mensaje"] and "no-existe.yaml" in gnb["mensaje"]
+    assert datos["faltan"] == sum(1 for a in datos["ajustes"] if a["estado"] == "critical") >= 1
+
+
 def test_el_host_se_compara_sin_puerto():
     pytest.importorskip("fastapi")
     from app.modules.seguridad_ue.router import _nombre_host
